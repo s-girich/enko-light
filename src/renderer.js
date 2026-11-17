@@ -169,21 +169,26 @@ void main(){
         const ratio = s.heightPx / s.widthPx,
           aw = Math.max(1, Math.round(720 / Math.max(1, ratio))),
           ah = Math.max(1, Math.round(aw * ratio));
-        const sourceKey = JSON.stringify([
-          ratio,
-          s.baseColor,
-          ...F.groups.flatMap(g => g[1].map(([k]) => s[k])),
-          s.motionIntensity ? time : 0,
-        ]);
-        if (sourceKey !== this.traceSourceKey) {
-          this.render({ ...s, mode: 'light' }, time, aw, ah, true);
+        const lightKey = [ratio, s.baseColor, ...F.groups.flatMap(g => g[1].map(([k]) => s[k]))],
+          sourceKey = JSON.stringify([...lightKey, s.motionIntensity ? time : 0]),
+          structureKey = JSON.stringify(lightKey);
+        const capture = t => {
+          this.render({ ...s, mode: 'light' }, t, aw, ah, true);
           const data = new Uint8Array(aw * ah * 4);
           this.gl.readPixels(0, 0, aw, ah, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
-          this.traceModel = TracedRays.reconstruct(
-            s,
-            { width: aw, height: ah, data },
-            F.motion(s, time)
-          );
+          return TracedRays.reconstruct(s, { width: aw, height: ah, data }, F.motion(s, t));
+        };
+        // Animated light: the beam structure is measured once on 8 frames spread over the loop,
+        // so beams and their lines stay put; each frame only re-reads the light itself.
+        if (s.motionIntensity && structureKey !== this.traceStructureKey) {
+          const cycle = F.cycle(s);
+          this.traceReferences = Array.from({ length: 8 }, (_, j) => capture((cycle * j) / 8));
+          this.traceStructureKey = structureKey;
+          this.traceSourceKey = null;
+        }
+        if (sourceKey !== this.traceSourceKey) {
+          this.traceModel = capture(time);
+          if (s.motionIntensity) this.traceModel.references = this.traceReferences;
           this.traceSourceKey = sourceKey;
           this.traceGeometryKey = null;
         }

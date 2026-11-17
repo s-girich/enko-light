@@ -262,7 +262,11 @@
     // A shoulder splits a beam into feathers when its curvature reaches this share of the strongest.
     FEATHER_CURVE = 0.15,
     // Gap between feathers relative to the gap between beams.
-    FEATHER_GAP = 0.35;
+    FEATHER_GAP = 0.35,
+    // Share of the step between two palette colours over which a stroke's fill blends them.
+    COLOR_BLEND = 0.2,
+    // Light above the drawing threshold over which a stroke fades in.
+    LIGHT_FADE = 0.05;
   const spacingAt = (pitch, rMax, r) =>
     pitch * (1 + SOURCE_SPACING * Math.exp(-r / (SOURCE_RADIUS * rMax)));
   // Bright reference level of the analysed light: 98th percentile on a fixed grid, so it moves
@@ -335,11 +339,19 @@
     return out;
   }
   const analysisKey = s => JSON.stringify([s.traceSpacing, s.traceScale, s.traceGather]);
+  // With `model.references` (frames spread over the animation loop) the structure is measured on
+  // their average and cached on that shared list, so beams stay put for the whole loop and only
+  // light-driven properties animate. Without it, the single frame is analysed.
   function analyze(s, model) {
-    if (model.structure?.key === analysisKey(s)) return model.structure;
-    const { aspect, origin } = model,
-      gain = 1 / brightLevel(model),
-      lightAt = (x, y) => energy(model.sample(clamp(x, 0, 1), clamp(y, 0, aspect))) * gain,
+    const host = model.references?.length ? model.references : model;
+    if (host.structure?.key === analysisKey(s)) return host.structure;
+    const sources = model.references?.length ? model.references : [model],
+      { aspect, origin } = model,
+      lights = sources.map(m => {
+        const g = 1 / brightLevel(m);
+        return (x, y) => energy(m.sample(clamp(x, 0, 1), clamp(y, 0, aspect))) * g;
+      }),
+      lightAt = (x, y) => lights.reduce((n, f) => n + f(x, y), 0) / lights.length,
       pitch = (Math.min(1, aspect) * s.traceSpacing) / 100,
       corners = [
         [0, 0],
@@ -423,9 +435,8 @@
       const strength = coarse[core] / top;
       return { id, beam, left, right, leftGap, rightGap, angle: angleOf(core), peak, strength, cdf, width: rMax * (right - left) };
     });
-    return (model.structure = {
+    return (host.structure = {
       key: analysisKey(s),
-      gain,
       pitch,
       rMax,
       a0,
@@ -448,6 +459,7 @@
     s = { ...s, ...fixed };
     const { aspect, diagonal, origin } = model,
       structure = analyze(s, model),
+      gain = 1 / brightLevel(model),
       { pitch, rMax, radii, bundles, a0, span } = structure,
       threshold = 0.08 + 0.6 * s.traceThreshold,
       // Strokes are segments from the start: every line repeats a cycle of `period`, bent by the
@@ -503,7 +515,7 @@
             y,
             drawn: on && visible && a > b.left + left && a < b.right - right,
             r,
-            light: energy(p) * structure.gain,
+            light: energy(p) * gain,
             spacing,
             need,
             color: p.slice(0, 3),
@@ -564,6 +576,7 @@
           // Silhouette: edge lines need more of the group's own light to be drawn.
           outline = p.own - silhouette * edge * edge;
         p.margin = p.drawn ? Math.min(p.v - t, segment, outline) : -1;
+        p.depth = Math.min(p.v - t, outline);
         p.half = Math.min(
           // Balanced thickness: linear in tone, the thinnest about 0.3 of the thickest.
           maxHalf * (1 - 0.7 * variation * (1 - tone)),
@@ -592,7 +605,12 @@
         if (first > 0) run.unshift(cross(points[first - 1], points[first]));
         if (n < points.length) run.push(cross(points[n], points[n - 1]));
         const path = stroke(run, maxHalf, minLength, s, palette, b.id * 4096 + m);
-        if (path) paths.push(Object.assign(path, { bundle: b.id, edge }));
+        if (!path) continue;
+        // A stroke whose light only just clears the threshold is faint and fades in as the light
+        // rises, so flat light crossing the threshold never switches a whole stroke on at once.
+        const depth = Math.max(...run.map(q => q.depth ?? 0));
+        path.opacity *= smooth(depth / LIGHT_FADE);
+        if (path.opacity > 0.002) paths.push(Object.assign(path, { bundle: b.id, edge }));
       }
     }
     return paths;
@@ -653,21 +671,27 @@
       for (let c = 0; c < 3; c++) mean[c] += color[c] * weight;
       sum += weight;
     }
-    const target = lab(mean.map(v => v / sum));
-    let colorIndex = 0,
-      best = Infinity;
-    palette.reference.forEach((c, i) => {
-      const d = c.reduce((v, x, k) => v + (x - target[k]) ** 2, 0);
-      if (d < best) {
-        best = d;
-        colorIndex = i;
-      }
-    });
+    const target = lab(mean.map(v => v / sum)),
+      distances = palette.reference
+        .map((c, i) => [Math.sqrt(c.reduce((v, x, k) => v + (x - target[k]) ** 2, 0)), i])
+        .sort((a, b) => a[0] - b[0]),
+      [[d1, first], [d2, second] = [Infinity, first]] = distances,
+      // Near the boundary between two palette steps the fill blends them, so a stroke whose light
+      // drifts across the boundary changes colour gradually instead of flipping. Elsewhere the
+      // fill is exactly the nearest palette colour.
+      step = Math.sqrt(
+        palette.reference[first].reduce((v, x, k) => v + (x - palette.reference[second][k]) ** 2, 0)
+      ),
+      blend = 0.5 * (1 - smooth((d2 - d1) / Math.max(1e-6, COLOR_BLEND * step))),
+      fill =
+        blend > 0.001
+          ? rgbHex(hexRgb(palette.fills[first]).map((v, c) => v + (hexRgb(palette.fills[second])[c] - v) * blend))
+          : palette.fills[first];
     return {
       lane,
       // Short strokes fade in as they grow, so a new stroke never pops in.
       opacity: smooth((length - minLength) / (minLength * 0.4)),
-      fill: palette.fills[colorIndex],
+      fill,
       width: 2 * widest,
       points,
     };
