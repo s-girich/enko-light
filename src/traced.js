@@ -2,18 +2,18 @@
 (function (root) {
   'use strict';
   const specs = [
-    ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 2],
-    ['traceWidth', 'Толщина', 0.1, 1, 0.01, 0.28],
-    ['traceWidthVariation', 'Разброс толщины', 0, 1, 0.01, 0.6],
-    ['traceScale', 'Масштаб структур', 0, 1, 0.01, 0.35],
-    ['traceSeparation', 'Разделение', 0, 1, 0.01, 0.6],
-    ['traceGather', 'Сбор к ядру', 0, 1, 0.01, 0.4],
-    ['traceSilhouette', 'Силуэт', 0, 1, 0.01, 0.6],
-    ['traceLength', 'Длина', 0.08, 1.5, 0.01, 0.36],
+    ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 1.3],
+    ['traceWidth', 'Толщина', 0.1, 1, 0.01, 0.16],
+    ['traceWidthVariation', 'Разброс толщины', 0, 1, 0.01, 0.89],
+    ['traceScale', 'Масштаб структур', 0, 1, 0.01, 0.47],
+    ['traceSeparation', 'Разделение', 0, 1, 0.01, 0.29],
+    ['traceGather', 'Сбор к ядру', 0, 1, 0.01, 0.09],
+    ['traceSilhouette', 'Силуэт', 0, 1, 0.01, 0],
+    ['traceLength', 'Длина', 0.08, 1.5, 0.01, 0.86],
     ['traceTaper', 'Форма окончания', 0.02, 1, 0.01, 0.25],
     ['traceFlow', 'Следование направлению', 0, 1, 0.01, 1],
     ['traceThreshold', 'Порог детализации', 0, 0.8, 0.01, 0.02],
-    ['traceColors', 'Количество цветов', 2, 10, 1, 5],
+    ['traceColors', 'Количество цветов', 2, 10, 1, 9],
     ['traceSaturation', 'Насыщенность', 0, 1.5, 0.01, 1.5],
     ['traceContrast', 'Контраст', 0.4, 2, 0.01, 0.97],
     ['traceLightInfluence', 'Влияние свечения', 0, 1, 0.01, 0.65],
@@ -21,7 +21,7 @@
     ['traceGaps', 'Просветы', 0, 1, 0.01, 0.4],
     ['traceSourceSuppression', 'Подавление источника', 0, 1, 0.01, 1],
     ['traceProminence', 'Выраженность лучей', 0, 1, 0.01, 0.6],
-    ['traceCharacter', 'Дробление', 0, 1, 0.01, 0.5],
+    ['traceCharacter', 'Дробление', 0, 1, 0.01, 1],
     ['traceBend', 'Течение', 0, 1, 0.01, 0.5],
     ['traceLean', 'Наклон пучков', 0, 1, 0.01, 0.35],
   ];
@@ -377,7 +377,7 @@
     });
     for (let j = 0; j < ANGLES; j++) profile[j] = weight[j] > 0 ? profile[j] / weight[j] : 0;
     // Structure scale: how much detail counts as a structure.
-    const scale = 0.5 + 3 * clamp(s.traceScale ?? 0.35),
+    const scale = 0.5 + 3 * clamp(s.traceScale ?? 0.47),
       bins = Math.max(1, Math.round(((scale * pitch) / (0.5 * rMax)) * (ANGLES / span))),
       coarse = average(average(profile, bins), bins),
       fine = average(average(profile, bins * 0.35), bins * 0.35),
@@ -404,7 +404,7 @@
         beam++;
       }
     }
-    const gather = clamp(s.traceGather ?? 0.4);
+    const gather = clamp(s.traceGather ?? 0.09);
     const bundles = sectors.map(({ a, b, beam, leftGap, rightGap }, id) => {
       let core = a,
         peak = 0;
@@ -449,8 +449,8 @@
       bands = 1.1 / s.traceLength,
       gap = s.traceCharacter * 0.05 * diagonal,
       variation = s.traceWidthVariation ?? 0,
-      separation = 2 * clamp(s.traceSeparation ?? 0.6),
-      silhouette = clamp(s.traceSilhouette ?? 0.6),
+      separation = 2 * clamp(s.traceSeparation ?? 0.29),
+      silhouette = clamp(s.traceSilhouette ?? 0),
       maxHalf = widthUnit(aspect) * s.traceWidth * 0.5,
       minLength = Math.max(maxHalf * 6, diagonal * 0.02),
       bodyRadius = Math.max(1, Math.round((diagonal * 0.02) / (radii[1] - radii[0]))),
