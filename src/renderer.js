@@ -47,9 +47,11 @@ void main(){
  float alpha=1.-exp(-energy*7.);
  float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
  vec3 light=clamp(color+noise/255.*alpha,0.,1.);
- vec3 bg=lin(background);
- // Screen in linear light: emission can only raise each background channel.
- vec3 result=transparent>.5?light:max(background,srgb(bg+(1.-bg)*lin(light)*alpha));
+ vec3 bg=lin(background),ll=lin(light);
+ // Lighter-than-background light is screened (glow); darker light is composited as ink.
+ float dl=dot(ll-bg,vec3(.2126,.7152,.0722));
+ vec3 mixed=mix(mix(bg,ll,alpha),bg+(1.-bg)*ll*alpha,smoothstep(-.04,.04,dl));
+ vec3 result=transparent>.5?light:srgb(mixed);
  outColor=vec4(clamp(result,0.,1.),transparent>.5?alpha:1.);
 }`;
   function aperture(s) {
