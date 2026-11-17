@@ -83,7 +83,15 @@
       .join('');
   const hexRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
   function composite(rgb, alpha, bg) {
-    return rgb.map((v, i) => srgb(lin(bg[i]) + (1 - lin(bg[i])) * lin(v) * alpha));
+    // Lighter-than-background colour is screened (glow); darker colour is composited as ink.
+    const lb = bg.map(lin),
+      lv = rgb.map(lin),
+      d = 0.2126 * (lv[0] - lb[0]) + 0.7152 * (lv[1] - lb[1]) + 0.0722 * (lv[2] - lb[2]),
+      k = Math.max(0, Math.min(1, (d + 0.04) / 0.08)),
+      w = k * k * (3 - 2 * k);
+    return lv.map((v, i) =>
+      srgb((1 - w) * (lb[i] + (v - lb[i]) * alpha) + w * (lb[i] + (1 - lb[i]) * v * alpha))
+    );
   }
   function sampler(field, aspect) {
     return (x, y) => {
@@ -186,7 +194,9 @@
         .map(b => b.id);
     return { aspect, diagonal, origin, sample, streams };
   }
-  function makePalette(s, source) {
+  // `source` is the glow palette of the analysis render: it defines the reference colours that
+  // sampled stroke colours are matched against. `ink` (default: source) supplies the drawn fills.
+  function makePalette(s, source, ink = source) {
     const bg = hexRgb(s.background),
       bgL = lab(bg)[0];
     const adjust = rgb => {
@@ -197,15 +207,20 @@
       return unlab(v);
     };
     // Fixed source-palette anchors: no per-frame clustering or unstable cluster IDs.
-    const colors = Array.from({ length: s.traceColors }, (_, i) => {
-      const t = i / (s.traceColors - 1),
-        position = t * 4,
-        index = Math.min(3, Math.floor(position)),
-        f = position - index;
-      const rgb = source[index].map((v, c) => v * (1 - f) + source[index + 1][c] * f);
-      return composite(rgb, 0.35 + 0.65 * t, bg);
-    });
-    return { bg, reference: colors.map(lab), fills: colors.map(rgb => rgbHex(adjust(rgb))) };
+    const anchors = palette =>
+      Array.from({ length: s.traceColors }, (_, i) => {
+        const t = i / (s.traceColors - 1),
+          position = t * 4,
+          index = Math.min(3, Math.floor(position)),
+          f = position - index;
+        const rgb = palette[index].map((v, c) => v * (1 - f) + palette[index + 1][c] * f);
+        return composite(rgb, 0.35 + 0.65 * t, bg);
+      });
+    return {
+      bg,
+      reference: anchors(source).map(lab),
+      fills: anchors(ink).map(rgb => rgbHex(adjust(rgb))),
+    };
   }
   // Cache trajectory sampling independently of segmentation and color controls.
   function analyze(s, model) {

@@ -282,8 +282,6 @@
       Math.max(0, Math.min(1, x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055))
     );
   }
-  // Backgrounds lighter than this (OKLab L) get a dark ink ramp instead of a glowing one.
-  const INK_BACKGROUND_L = 0.62;
   function palette(s) {
     const [L, C, h] = lch(s.baseColor);
     if (C < 0.0001) {
@@ -292,17 +290,6 @@
     }
     const c = C * s.saturation,
       sep = ((s.separation * Math.PI) / 180) * s.richness;
-    // Light background: ink mode. Lightness ramps from the base colour down to a dark core.
-    if (lch(s.background)[0] > INK_BACKGROUND_L) {
-      const ink = d => Math.max(0.08, Math.min(0.9, L + d));
-      return [
-        fromLch(ink(0.14), c * 0.6, h - sep * 0.35),
-        fromLch(ink(0), c, h),
-        fromLch(ink(-0.1), c * 0.9, h + sep * 0.4),
-        fromLch(ink(-0.2), c * 0.7, h + sep * s.warmth),
-        fromLch(ink(-0.3), c * 0.5, h + sep),
-      ];
-    }
     return [
       fromLch(0.38, c * 0.7, h - sep * 0.35),
       fromLch(0.66, c, h),
@@ -311,7 +298,24 @@
       fromLch(0.985, Math.min(0.018, C * s.saturation) * s.warmth, h + sep),
     ];
   }
-  const api = { groups, defaults, clean, random, rays, loop, motion, rgb, palette };
+  // Grid and Traced only: on light backgrounds (OKLab L above this) colours become dark ink.
+  const INK_BACKGROUND_L = 0.62;
+  function inkPalette(s) {
+    if (lch(s.background)[0] <= INK_BACKGROUND_L) return palette(s);
+    const [L, C, h] = lch(s.baseColor);
+    if (C < 0.0001) return palette(s);
+    const c = C * s.saturation,
+      sep = ((s.separation * Math.PI) / 180) * s.richness,
+      ink = d => Math.max(0.08, Math.min(0.9, L + d));
+    return [
+      fromLch(ink(0.14), c * 0.6, h - sep * 0.35),
+      fromLch(ink(0), c, h),
+      fromLch(ink(-0.1), c * 0.9, h + sep * 0.4),
+      fromLch(ink(-0.2), c * 0.7, h + sep * s.warmth),
+      fromLch(ink(-0.3), c * 0.5, h + sep),
+    ];
+  }
+  const api = { groups, defaults, clean, random, rays, loop, motion, rgb, palette, inkPalette };
   if (typeof module !== 'undefined') module.exports = api;
   else root.LightField = api;
 })(globalThis);

@@ -328,7 +328,7 @@
     for (const [key, id] of colorFields)
       if (document.activeElement !== $(id)) $(id).value = state[key].toUpperCase();
     $('palette').replaceChildren(
-      ...F.palette(state).map(c => {
+      ...(state.mode === 'light' ? F.palette : F.inkPalette)(state).map(c => {
         const e = document.createElement('span');
         e.style.background = `rgb(${c.map(x => Math.round(x * 255)).join(',')})`;
         return e;

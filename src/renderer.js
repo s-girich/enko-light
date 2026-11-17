@@ -47,11 +47,9 @@ void main(){
  float alpha=1.-exp(-energy*7.);
  float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
  vec3 light=clamp(color+noise/255.*alpha,0.,1.);
- vec3 bg=lin(background),ll=lin(light);
- // Lighter-than-background light is screened (glow); darker light is composited as ink.
- float dl=dot(ll-bg,vec3(.2126,.7152,.0722));
- vec3 mixed=mix(mix(bg,ll,alpha),bg+(1.-bg)*ll*alpha,smoothstep(-.04,.04,dl));
- vec3 result=transparent>.5?light:srgb(mixed);
+ vec3 bg=lin(background);
+ // Screen in linear light: emission can only raise each background channel.
+ vec3 result=transparent>.5?light:max(background,srgb(bg+(1.-bg)*lin(light)*alpha));
  outColor=vec4(clamp(result,0.,1.),transparent>.5?alpha:1.);
 }`;
   function aperture(s) {
@@ -190,13 +188,14 @@ void main(){
         }
         const paletteKey = JSON.stringify([
           F.palette(s),
+          F.inkPalette(s),
           s.background,
           s.traceColors,
           s.traceSaturation,
           s.traceContrast,
         ]);
         if (paletteKey !== this.tracePaletteKey) {
-          this.tracePalette = TracedRays.makePalette(s, F.palette(s));
+          this.tracePalette = TracedRays.makePalette(s, F.palette(s), F.inkPalette(s));
           this.tracePaletteKey = paletteKey;
           this.traceGeometryKey = null;
         }
@@ -304,7 +303,8 @@ void main(){
       if (fieldChanged)
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.raw);
       gl.uniform1i(this.u('field'), 0);
-      const palette = F.palette(s);
+      // Grid samples this map for its symbol colours; Light/Traced analysis keep the glow palette.
+      const palette = s.mode === 'grid' ? F.inkPalette(s) : F.palette(s);
       gl.uniform3fv(this.u('palette[0]'), palette.flat());
       gl.uniform3fv(this.u('background'), F.rgb(s.background));
       gl.uniform2f(this.u('origin'), s.originX / 100, s.originY / 100);
