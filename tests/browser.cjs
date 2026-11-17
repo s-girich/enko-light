@@ -4,7 +4,8 @@ const { chromium } = require('playwright');
 const path = require('node:path');
 const fs = require('node:fs');
 
-const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome =
+  process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const out = process.env.OUT_DIR || path.resolve(__dirname, 'output');
 const modes = ['light', 'grid', 'traced'];
 
@@ -17,8 +18,10 @@ const modes = ['light', 'grid', 'traced'];
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
 
   await page.goto('file://' + path.resolve(__dirname, '../index.html') + '?backend=webgl2');
   await page.waitForFunction(() => window.LightStudio, { timeout: 30000 });
@@ -28,11 +31,13 @@ const modes = ['light', 'grid', 'traced'];
     await page.evaluate(() => LightStudio.renderAt(0));
     await page.screenshot({ path: path.join(out, mode + '.png') });
   }
-  console.log(await page.evaluate(() => ({
-    status: document.getElementById('status').textContent,
-    backend: LightStudio.renderer.engine.backend,
-    canvas: [document.querySelector('canvas').width, document.querySelector('canvas').height],
-  })));
+  console.log(
+    await page.evaluate(() => ({
+      status: document.getElementById('status').textContent,
+      backend: LightStudio.renderer.engine.backend,
+      canvas: [document.querySelector('canvas').width, document.querySelector('canvas').height],
+    }))
+  );
   console.log({ errors });
   await browser.close();
   if (errors.length) process.exitCode = 1;
