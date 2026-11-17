@@ -14,7 +14,7 @@ const modes = ['light', 'grid', 'traced'];
   const browser = await chromium.launch({
     executablePath: chrome,
     headless: true,
-    args: ['--enable-webgl', '--ignore-gpu-blocklist'],
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];

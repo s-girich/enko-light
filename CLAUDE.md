@@ -30,7 +30,7 @@ Offline app: classic `<script>` tags in `index.html` (order matters), no modules
 # Commands
 
 - `npm test`: unit tests, no browser. Run after changing `field`, `panel`, `grid`, `traced`.
-- `npm run smoke`: Chrome smoke test; run for any rendering or UI change. Exit code 1 on page errors.
+- `npm run smoke`: headless Chrome (software WebGL) smoke test of all three modes; needs `playwright` resolvable (e.g. `NODE_PATH=<dir>/node_modules`) and Node on PATH (`~/.local/node-v24.22.3/bin`); run for any rendering or UI change. Exit code 1 on page errors.
 - GPU appearance, export playback and performance need a manual look in the browser; say so rather than claiming they were verified.
 
 # Conventions
