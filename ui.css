@@ -90,7 +90,7 @@ input[type=range]::-moz-range-thumb {
 .color-pair input[type=color]{width:36px;height:30px;cursor:pointer}
 .color-pair input[type=text],.color-pair #hex{width:86px;min-width:0;border:0;background:transparent;box-shadow:none;outline:none;padding:5px 6px;font:13px monospace;color:var(--foreground)}
 
-.mode-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;width:min(100%,660px);margin:0 auto}
+.mode-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:min(100%,820px);margin:0 auto}
 .mode-tabs > button:not(#origin) {
   min-height: 52px;
   padding: 9px 6px;

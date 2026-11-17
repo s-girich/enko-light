@@ -163,7 +163,8 @@ void main(){
             this.maxSize +
             ' пикселей по стороне).'
         );
-      if (s.mode === 'traced') {
+      // Strokes, alone or (Combo) over the light rendering at full size.
+      if (s.mode === 'traced' || s.mode === 'combo') {
         // Canonical analysis resolution makes preview, PNG and SVG resolution independent.
         const ratio = s.heightPx / s.widthPx,
           aw = Math.max(1, Math.round(720 / Math.max(1, ratio))),
@@ -204,8 +205,13 @@ void main(){
           this.tracePaths = TracedRays.geometry(s, this.traceModel, this.tracePalette);
           this.traceGeometryKey = geometryKey;
         }
+        let under = null;
+        if (s.mode === 'combo') {
+          this.render({ ...s, mode: 'light' }, time, w, h, transparent);
+          under = this.canvas;
+        }
         this.gridCanvas ??= document.createElement('canvas');
-        TracedRays.draw(this.gridCanvas, s, this.tracePaths, w, h, transparent);
+        TracedRays.draw(this.gridCanvas, s, this.tracePaths, w, h, transparent, under);
         this.outputCanvas = this.gridCanvas;
         return;
       }

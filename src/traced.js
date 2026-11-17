@@ -552,9 +552,15 @@
     for (const { b, m, edge, t, points } of lines) {
       points.forEach(p => {
         const tone = stretch(p.tone),
-          // Share of the cycle drawn: the density, concentrated toward bright structure.
-          duty = Math.min(0.92, density * (1 - concentration + concentration * tone)),
-          segment = duty / 2 - Math.abs((((p.cycle % 1) + 1) % 1) - 0.5),
+          // Share of the cycle drawn: the density, a little longer in bright structure.
+          duty = Math.min(0.92, density * (1 - 0.4 * concentration + 0.4 * concentration * tone)),
+          // Concentration decides which segments exist: each cycle has its own draw; dim light
+          // keeps fewer of them, so whole strokes disappear there. A dropped segment shrinks to
+          // nothing continuously instead of popping.
+          keep = 1 - concentration * (1 - tone) ** 1.5,
+          lottery = hash(m * 7919 + Math.floor(p.cycle) + 100000, 17 + b.id),
+          presence = smooth((keep - lottery) / 0.12),
+          segment = (duty * presence) / 2 - Math.abs((((p.cycle % 1) + 1) % 1) - 0.5),
           // Silhouette: edge lines need more of the group's own light to be drawn.
           outline = p.own - silhouette * edge * edge;
         p.margin = p.drawn ? Math.min(p.v - t, segment, outline) : -1;
@@ -666,16 +672,18 @@
       points,
     };
   }
-  function draw(canvas, s, paths, w, h, transparent) {
+  // `under` (Combo mode): an image drawn first, so the strokes lie over the light rendering.
+  function draw(canvas, s, paths, w, h, transparent, under = null) {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!transparent) {
+    if (!transparent && !under) {
       ctx.fillStyle = s.background;
       ctx.fillRect(0, 0, w, h);
     }
+    if (under) ctx.drawImage(under, 0, 0, w, h);
     ctx.setTransform(w, 0, 0, (h * s.widthPx) / s.heightPx, 0, 0);
     for (const { points, fill, opacity = 1 } of paths) {
       ctx.globalAlpha = opacity;

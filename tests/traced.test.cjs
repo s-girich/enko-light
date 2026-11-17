@@ -118,6 +118,25 @@ test('strokes are segments: density sets how much of each line is drawn, concent
  const ratio=x=>mean(lengths(x,true))/mean(lengths(x,false));assert.ok(ratio(focused)>ratio(even));
  assert.equal(T.geometry({...s,traceDensity:0},flat,palette).length,0);
 });
+test('concentration decides which segments exist, not only how long they are',()=>{
+ const s={...settings,widthPx:1200,heightPx:800,traceSilhouette:0},palette=T.makePalette(s,F.palette(s));
+ const dim=paths=>paths.filter(p=>p.points.reduce((n,q)=>n+q[1],0)/p.points.length>=1/3),bright=paths=>paths.filter(p=>p.points.reduce((n,q)=>n+q[1],0)/p.points.length<1/3);
+ const even=T.geometry({...s,traceConcentration:0},falloff,palette),focused=T.geometry({...s,traceConcentration:1},falloff,palette);
+ // Whole segments disappear in dim light; bright structure keeps most of its segments.
+ assert.ok(dim(focused).length<dim(even).length*.6);
+ assert.ok(bright(focused).length>bright(even).length*.6);
+ // Every surviving segment is still a full stroke with angled cuts, not a sliver.
+ assert.ok(focused.every(p=>p.points.length>=4));
+});
+test('Combo mode survives preset sanitation and draws strokes over a given image',()=>{
+ const ctx=vm.createContext({});ctx.window=ctx;
+ for(const name of ['grid','traced','field'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8'),ctx);
+ assert.equal(ctx.LightField.clean({mode:'combo'}).mode,'combo');assert.equal(ctx.LightField.clean({mode:'bogus'}).mode,'light');
+ const calls=[],ctx2={setTransform(){},clearRect(){},fillRect:()=>calls.push('background'),drawImage:()=>calls.push('under'),beginPath(){},moveTo(){},lineTo(){},closePath(){},fill:()=>calls.push('stroke')};
+ const canvas={width:0,height:0,getContext:()=>ctx2},paths=[{fill:'#fff',points:[[0,0],[1,0],[1,1]]}];
+ T.draw(canvas,settings,paths,10,10,false,{});assert.deepEqual(calls,['under','stroke']);
+ calls.length=0;T.draw(canvas,settings,paths,10,10,false);assert.deepEqual(calls,['background','stroke']);
+});
 test('thickness: zero variation is uniform; higher variation follows the structure within a bounded range',()=>{
  const s={...settings,widthPx:1200,heightPx:800,traceSwell:0,traceSilhouette:0},palette=T.makePalette(s,F.palette(s));
  const side=(paths,top)=>paths.filter(p=>(p.points.reduce((n,q)=>n+q[1],0)/p.points.length<1/3)===top).map(p=>p.width);

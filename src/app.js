@@ -233,7 +233,7 @@
       svgInput.value = '';
     }
   };
-  const modeTabs = ['light', 'grid', 'traced'].map(mode => [mode, $('tab-' + mode)]);
+  const modeTabs = ['light', 'grid', 'traced', 'combo'].map(mode => [mode, $('tab-' + mode)]);
   for (const [index, [mode, tab]] of modeTabs.entries()) {
     tab.onclick = () => {
       if (!busy) {
@@ -266,7 +266,9 @@
         'aria-label',
         state.mode === 'traced'
           ? 'Штрихи — векторная реконструкция света'
-          : 'Изображение лучей из символов'
+          : state.mode === 'combo'
+            ? 'Свет со штрихами поверх'
+            : 'Изображение лучей из символов'
       );
       renderer.gridCanvas.hidden = !vector;
       if (!renderer.gridCanvas.parentNode) $('artboard').append(renderer.gridCanvas);
@@ -284,21 +286,22 @@
   function syncMeta() {
     const grid = state.mode === 'grid',
       text = state.gridModule === 'text';
-    const traced = state.mode === 'traced';
+    const traced = state.mode === 'traced',
+      combo = state.mode === 'combo';
     // Fixed section order: a mode change only expands its style sections and collapses the rest.
     if (state.mode !== focusedMode) {
       focusedMode = state.mode;
       const style = {
         Лучи: state.mode === 'light',
-        'Свет и цвет': state.mode === 'light',
+        'Свет и цвет': state.mode === 'light' || combo,
         gridControls: grid,
-        traceControls: traced,
+        traceControls: traced || combo,
       };
       for (const [key, open] of Object.entries(style))
         (sectionDetails.get(key) || $(key)).open = open;
     }
     $('gridControls').classList.toggle('inactive', !grid);
-    $('traceControls').classList.toggle('inactive', !traced);
+    $('traceControls').classList.toggle('inactive', !traced && !combo);
     $('gridPro').classList.toggle('inactive', !grid);
     for (const [mode, tab] of modeTabs) {
       const active = mode === state.mode;

@@ -105,6 +105,7 @@
     for (const k of ['animate', 'transparent']) if (typeof input[k] === 'boolean') s[k] = input[k];
     if ([24, 30, 60].includes(input.fps)) s.fps = input.fps;
     if (['next', 'traced'].includes(input.mode)) s.mode = 'traced';
+    if (input.mode === 'combo') s.mode = 'combo';
     return typeof TracedRays !== 'undefined' ? TracedRays.normalize(s, input) : s;
   }
   function random(seed) {

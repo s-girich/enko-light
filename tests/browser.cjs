@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const chrome =
   process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const out = process.env.OUT_DIR || path.resolve(__dirname, 'output');
-const modes = ['light', 'grid', 'traced'];
+const modes = ['light', 'grid', 'traced', 'combo'];
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
