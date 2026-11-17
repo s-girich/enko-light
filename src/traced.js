@@ -5,11 +5,14 @@
     ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 1.3],
     ['traceWidth', 'Толщина', 0.1, 1, 0.01, 0.16],
     ['traceWidthVariation', 'Разброс толщины', 0, 1, 0.01, 0.89],
+    ['traceSwell', 'Утолщение к середине', 0, 1, 0.01, 0.5],
     ['traceScale', 'Масштаб структур', 0, 1, 0.01, 0.47],
     ['traceSeparation', 'Разделение', 0, 1, 0.01, 0.29],
     ['traceGather', 'Сбор к ядру', 0, 1, 0.01, 0.09],
     ['traceSilhouette', 'Силуэт', 0, 1, 0.01, 0],
-    ['traceLength', 'Длина', 0.08, 1.5, 0.01, 0.86],
+    ['traceLength', 'Длина штрихов', 0.08, 1.5, 0.01, 0.86],
+    ['traceDensity', 'Плотность штрихов', 0, 1, 0.01, 0.85],
+    ['traceConcentration', 'Концентрация', 0, 1, 0.01, 0.5],
     ['traceTaper', 'Форма окончания', 0.02, 1, 0.01, 0.25],
     ['traceFlow', 'Следование направлению', 0, 1, 0.01, 1],
     ['traceThreshold', 'Порог детализации', 0, 0.8, 0.01, 0.02],
@@ -234,7 +237,8 @@
   // its peaks are beams, deep valleys separate them, and convex shoulders inside a beam split it
   // into feathers. Then every structure builds its own group of straight strokes: lines gather
   // toward the group's core, thickness follows the group's own light (volume), edge lines need
-  // more light and end sooner (silhouette), and pauses sit on the group's light contours.
+  // more light and end sooner (silhouette); strokes are segments placed along a cycle bent by
+  // the group's light contours.
   const ctz = k => 31 - Math.clz32(k & -k);
   function hash(a, b = 0) {
     let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
@@ -416,7 +420,8 @@
         cdf.push(cdf[cdf.length - 1] + 1 - gather + (gather * fine[q]) / Math.max(1e-9, fine[core]));
       const left = angleOf(a) - (0.5 * span) / ANGLES,
         right = angleOf(b) + (0.5 * span) / ANGLES;
-      return { id, beam, left, right, leftGap, rightGap, angle: angleOf(core), peak, cdf, width: rMax * (right - left) };
+      const strength = coarse[core] / top;
+      return { id, beam, left, right, leftGap, rightGap, angle: angleOf(core), peak, strength, cdf, width: rMax * (right - left) };
     });
     return (model.structure = {
       key: analysisKey(s),
@@ -445,9 +450,11 @@
       structure = analyze(s, model),
       { pitch, rMax, radii, bundles, a0, span } = structure,
       threshold = 0.08 + 0.6 * s.traceThreshold,
-      // Pauses sit on light contours: `bands` per halving of the light, each `gap` long.
-      bands = 1.1 / s.traceLength,
-      gap = s.traceCharacter * 0.05 * diagonal,
+      // Strokes are segments from the start: every line repeats a cycle of `period`, bent by the
+      // light's contours, and each cycle holds one stroke covering `duty` of it.
+      period = s.traceLength * 0.3 * diagonal,
+      density = clamp(s.traceDensity ?? 0.85),
+      concentration = clamp(s.traceConcentration ?? 0.5),
       variation = s.traceWidthVariation ?? 0,
       separation = 2 * clamp(s.traceSeparation ?? 0.29),
       silhouette = clamp(s.traceSilhouette ?? 0),
@@ -455,12 +462,13 @@
       minLength = Math.max(maxHalf * 6, diagonal * 0.02),
       bodyRadius = Math.max(1, Math.round((diagonal * 0.02) / (radii[1] - radii[0]))),
       margin = 0.03,
+      lines = [],
       paths = [];
     for (const b of bundles) {
       if (b.width < pitch * 1.5) continue;
       const levels = Math.max(1, Math.ceil(Math.log2(b.width / pitch)) + 1),
         count = 2 ** levels,
-        // Group rhythm: one contour offset per beam (from its direction), feathers vary slightly.
+        // Group rhythm: one cycle offset per beam (from its direction), feathers vary slightly.
         offset =
           1.4 * valueNoise(((b.angle - a0) / span) * 7 + 3.1) +
           0.35 * valueNoise(((b.angle - a0) / span) * 40 + 11.3);
@@ -472,7 +480,7 @@
           cos = Math.cos(a),
           sin = Math.sin(a),
           start = 1 + 0.6 * hash(m, 3),
-          stagger = 0.12 * (hash(m, 5) - 0.5),
+          stagger = 0.7 * (hash(m, 5) - 0.5),
           t = threshold * (0.75 + 0.5 * hash(m, 6)),
           points = [];
         let on = false;
@@ -494,6 +502,7 @@
             x,
             y,
             drawn: on && visible && a > b.left + left && a < b.right - right,
+            r,
             light: energy(p) * structure.gain,
             spacing,
             need,
@@ -509,63 +518,83 @@
         });
         const light = points.map(p => p.light),
           soft = average(light, 1),
-          body = average(light, bodyRadius),
-          contour = Array.from(soft, v => bands * Math.log2(Math.max(v, 1e-3)) + offset + stagger);
+          body = average(light, bodyRadius);
         points.forEach((p, n) => {
-          const v = Math.min(1, soft[n]),
-            own = Math.min(1, body[n] / b.peak),
-            before = Math.max(0, n - 1),
-            after = Math.min(points.length - 1, n + 1),
-            slope =
-              Math.abs(contour[after] - contour[before]) /
-              Math.max(1e-9, points[after].u - points[before].u),
-            // Half a pause in contour units: a fixed length where the light changes, vanishing
-            // smoothly where it is flat, so pauses open and close continuously in animation.
-            half = Math.min(0.35, 0.5 * gap * slope),
-            band = half > 1e-6 ? Math.abs(((((contour[n] + 0.5) % 1) + 1) % 1) - 0.5) - half : 1,
-            // Silhouette: edge lines need more of the group's own light to be drawn.
-            outline = own - silhouette * edge * edge,
-            // Volume: thickness from the light relative to the group's core and in absolute terms.
-            tone = Math.min(1, 0.5 * Math.min(1, body[n]) + 0.5 * own);
-          p.v = v;
-          p.margin = p.drawn ? Math.min(v - t, band, outline) : -1;
-          p.half = Math.min(
-            maxHalf * (1 - variation + variation * (0.1 + 0.9 * tone ** (0.8 + 1.4 * variation))),
-            // Never wider than the room to the nearest drawn neighbour allows.
-            0.42 * p.spacing * 2 ** Math.max(0, Math.ceil(Math.log2(p.need / Math.max(1e-9, p.spacing))))
-          );
+          p.v = Math.min(1, soft[n]);
+          p.own = Math.min(1, body[n] / b.peak);
+          // Tone from the structure: the beam's strength and the place within the beam.
+          p.tone = clamp(0.45 * b.strength + 0.55 * p.own);
+          // Cycle position: distance from the source, bent by the light's contours.
+          p.cycle = p.r / period + 0.5 * Math.log2(Math.max(soft[n], 1e-3)) + offset + stagger;
         });
-        for (let n = 0; n < points.length; ) {
-          if (!(points[n].margin > 0)) {
-            n++;
-            continue;
-          }
-          const first = n;
-          while (n < points.length && points[n].margin > 0) n++;
-          const run = points.slice(first, n),
-            cross = (a, c) => {
-              const g = a.margin / (a.margin - c.margin);
-              return {
-                ...c,
-                u: a.u + (c.u - a.u) * g,
-                x: a.x + (c.x - a.x) * g,
-                y: a.y + (c.y - a.y) * g,
-                half: a.half + (c.half - a.half) * g,
-              };
-            };
-          if (first > 0) run.unshift(cross(points[first - 1], points[first]));
-          if (n < points.length) run.push(cross(points[n], points[n - 1]));
-          const path = stroke(run, maxHalf, minLength, s, palette, b.id * 4096 + m);
-          if (path) paths.push(Object.assign(path, { bundle: b.id, edge }));
+        lines.push({ b, m, edge, t, points });
+      }
+    }
+    // Balance the tones of everything drawn over the thickness range: half a linear stretch
+    // (5th..95th percentile), half the rank among all drawn points, so thick, medium and thin
+    // strokes are all present whatever the light. Order is kept: brighter is never thinner.
+    const tones = [];
+    for (const { points } of lines) for (const p of points) if (p.drawn) tones.push(p.tone);
+    tones.sort((x, y) => x - y);
+    const low = tones.length ? tones[Math.floor(tones.length * 0.05)] : 0,
+      high = tones.length ? tones[Math.floor(tones.length * 0.95)] : 1,
+      rank = v => {
+        let lo = 0,
+          hi = tones.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (tones[mid] < v) lo = mid + 1;
+          else hi = mid;
         }
+        return tones.length ? lo / tones.length : 0.5;
+      },
+      stretch = v => 0.5 * clamp((v - low) / Math.max(0.05, high - low)) + 0.5 * rank(v);
+    for (const { b, m, edge, t, points } of lines) {
+      points.forEach(p => {
+        const tone = stretch(p.tone),
+          // Share of the cycle drawn: the density, concentrated toward bright structure.
+          duty = Math.min(0.92, density * (1 - concentration + concentration * tone)),
+          segment = duty / 2 - Math.abs((((p.cycle % 1) + 1) % 1) - 0.5),
+          // Silhouette: edge lines need more of the group's own light to be drawn.
+          outline = p.own - silhouette * edge * edge;
+        p.margin = p.drawn ? Math.min(p.v - t, segment, outline) : -1;
+        p.half = Math.min(
+          // Balanced thickness: linear in tone, the thinnest about 0.3 of the thickest.
+          maxHalf * (1 - 0.7 * variation * (1 - tone)),
+          // Never wider than the room to the nearest drawn neighbour allows.
+          0.42 * p.spacing * 2 ** Math.max(0, Math.ceil(Math.log2(p.need / Math.max(1e-9, p.spacing))))
+        );
+      });
+      for (let n = 0; n < points.length; ) {
+        if (!(points[n].margin > 0)) {
+          n++;
+          continue;
+        }
+        const first = n;
+        while (n < points.length && points[n].margin > 0) n++;
+        const run = points.slice(first, n),
+          cross = (a, c) => {
+            const g = a.margin / (a.margin - c.margin);
+            return {
+              ...c,
+              u: a.u + (c.u - a.u) * g,
+              x: a.x + (c.x - a.x) * g,
+              y: a.y + (c.y - a.y) * g,
+              half: a.half + (c.half - a.half) * g,
+            };
+          };
+        if (first > 0) run.unshift(cross(points[first - 1], points[first]));
+        if (n < points.length) run.push(cross(points[n], points[n - 1]));
+        const path = stroke(run, maxHalf, minLength, s, palette, b.id * 4096 + m);
+        if (path) paths.push(Object.assign(path, { bundle: b.id, edge }));
       }
     }
     return paths;
   }
   // One stroke along a (possibly curved) centre line. Width follows `half` inside and is held
-  // near both ends (no taper). Both ends are cut across the full width at the original nib
-  // slope: the left edge starts and ends 2·slope·half later than the right edge, so the two
-  // cuts are parallel straight segments.
+  // near both ends, then shaped by the swell: thickest in the middle, never thinner than 0.35
+  // of it at the ends. Both ends are cut across the full width at the original nib slope: the
+  // left edge starts and ends 2·slope·half later than the right edge, so the cuts are straight.
   function stroke(run, maxHalf, minLength, s, palette, lane) {
     const u0 = run[0].u,
       length = run[run.length - 1].u - u0;
@@ -581,8 +610,10 @@
       halfAt = u => interpolate(u, j => run[j].half),
       startHalf = halfAt(hold),
       endHalf = halfAt(length - hold),
-      widthAt = u => (u < hold ? startHalf : u > length - hold ? endHalf : halfAt(u)),
-      widest = Math.max(startHalf, endHalf, ...run.map(p => p.half)),
+      swell = clamp(s.traceSwell ?? 0),
+      shape = u => 1 - 0.65 * swell * (1 - Math.sin(Math.PI * clamp(u / length))),
+      widthAt = u => (u < hold ? startHalf : u > length - hold ? endHalf : halfAt(u)) * shape(u),
+      widest = Math.max(...us.map(widthAt), widthAt(length / 2)),
       slope = Math.min(s.traceTaper * 2.5, (length * 0.18) / Math.max(2 * widest, 1e-9)),
       // Unit tangent from neighbouring points; normal points to the left.
       frame = u => {
@@ -604,8 +635,8 @@
           return [f.x + f.nx * h, f.y + f.ny * h];
         });
       },
-      left = side(2 * slope * startHalf, length, 1),
-      right = side(0, length - 2 * slope * endHalf, -1).reverse(),
+      left = side(2 * slope * widthAt(0), length, 1),
+      right = side(0, length - 2 * slope * widthAt(length), -1).reverse(),
       points = left.concat(right);
     // Flat colour: light-weighted mean of the composited source colour, matched to the palette.
     const mean = [0, 0, 0];

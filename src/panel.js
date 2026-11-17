@@ -108,6 +108,8 @@
     // Superseded line-based controls; keys stay in presets without effect.
     'traceLean',
     'traceBend',
+    // Replaced by stroke segments: «Плотность штрихов» and «Концентрация».
+    'traceCharacter',
   ]);
   const api = { sections, pro, macros, motionGroups, tips, corners, aim, corner, gridMain, hiddenControls };
   if (typeof module !== 'undefined') module.exports = api;

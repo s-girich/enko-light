@@ -80,7 +80,7 @@ test('sections keep a fixed order; a mode change expands its style and collapses
 test('fixed settings have no control but still load from presets',async()=>{
  const {c,get}=await boot();
  for(const k of [...P.hiddenControls,'density','saturation','haze'])assert.equal(get(k),null,k);
- for(const k of ['gridSize','gridBaseSize','gridSizeVariation','gridSolidThreshold','gridRotation','traceSpacing','traceCharacter'])assert.ok(get(k),k);
+ for(const k of ['gridSize','gridBaseSize','gridSizeVariation','gridSolidThreshold','gridRotation','traceSpacing','traceDensity','traceConcentration','traceSwell'])assert.ok(get(k),k);
  c.LightStudio.setState({...c.LightStudio.state,density:1.4,gridDensity:40,traceThreshold:.3});
  assert.equal(c.LightStudio.state.density,1.4);assert.equal(c.LightStudio.state.gridDensity,40);assert.equal(c.LightStudio.state.traceThreshold,.3);
 });

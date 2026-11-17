@@ -47,7 +47,7 @@ const lane={id:1,dx:1,dy:0};
 // End cuts are the only edges that cross the stroke's centre line (y = .5).
 function caps(points){return points.map((a,j)=>[a,points[(j+1)%points.length]]).filter(([a,b])=>(a[1]-.5)*(b[1]-.5)<0);}
 test('both ends keep the angled full-width cut',()=>{
- const s={...settings},palette=T.makePalette(s,F.palette(s)),p=T.stroke(run(Array(41).fill(.8)),.004,.01,s,palette,lane);
+ const s={...settings,traceSwell:0},palette=T.makePalette(s,F.palette(s)),p=T.stroke(run(Array(41).fill(.8)),.004,.01,s,palette,lane);
  const edges=caps(p.points);assert.equal(edges.length,2);
  for(const [a,b] of edges)assert.ok(Math.abs(Math.abs((a[0]-b[0])/(a[1]-b[1]))-.625)<1e-8);
  const [[a,b],[c,d]]=edges;assert.ok(Math.abs((b[0]-a[0])*(d[1]-c[1])-(b[1]-a[1])*(d[0]-c[0]))<1e-10);
@@ -55,7 +55,7 @@ test('both ends keep the angled full-width cut',()=>{
  assert.ok(edges.every(([a,b])=>Math.abs(Math.abs(a[1]-b[1])-width)<1e-9));assert.ok(Math.abs(p.width-width)<1e-12);
 });
 test('ends are not narrowed when the light fades toward them',()=>{
- const s={...settings},palette=T.makePalette(s,F.palette(s));
+ const s={...settings,traceSwell:0},palette=T.makePalette(s,F.palette(s));
  const fading=run(Array.from({length:41},(_,i)=>.15+.75*Math.sin(Math.PI*i/40))),p=T.stroke(fading,.004,.01,s,palette,lane);
  const edges=caps(p.points),span=([a,b])=>Math.abs(a[1]-b[1]);assert.equal(edges.length,2);
  // Each cut spans the full local width: the edge just inside each cut is as wide as the cut.
@@ -105,23 +105,36 @@ test('analysis is reused when only drawing controls change',()=>{
 });
 // Light falling off with distance from a source at the left edge, brighter in the upper half.
 const falloff={aspect:2/3,diagonal:Math.hypot(1,2/3),origin:[-.05,1/3],sample:(x,y)=>[1,.85,.75,Math.min(1,Math.exp(-1.6*Math.hypot(x+.05,y-1/3))*(y<1/3?1:.45))]};
-test('break-up places gaps on light contours; zero keeps lanes whole',()=>{
- const s={...settings,traceBend:0,widthPx:1200,heightPx:800},palette=T.makePalette(s,F.palette(s));
- const whole=T.geometry({...s,traceCharacter:0},falloff,palette),broken=T.geometry({...s,traceCharacter:1},falloff,palette);
- assert.equal(new Set(whole.map(p=>p.lane)).size,whole.length);assert.ok(broken.length>whole.length*1.5);
+test('strokes are segments: density sets how much of each line is drawn, concentration favours bright light',()=>{
+ const s={...settings,widthPx:1200,heightPx:800,traceSilhouette:0},palette=T.makePalette(s,F.palette(s));
+ const total=paths=>paths.reduce((n,p)=>{let m=0;for(const a of p.points)for(const c of p.points)m=Math.max(m,Math.hypot(a[0]-c[0],a[1]-c[1]));return n+m;},0);
  const flat={...falloff,sample:()=>[1,.85,.75,.8]};
- const plain=T.geometry({...s,traceCharacter:1},flat,palette);assert.equal(new Set(plain.map(p=>p.lane)).size,plain.length);
+ const dense=T.geometry({...s,traceDensity:1,traceConcentration:0},flat,palette),sparse=T.geometry({...s,traceDensity:.4,traceConcentration:0},flat,palette);
+ // Even flat light is drawn as separate segments, several per line.
+ assert.ok(sparse.length>new Set(sparse.map(p=>p.lane)).size*1.5);
+ assert.ok(total(sparse)<total(dense)*.6);
+ const mean=a=>a.reduce((n,v)=>n+v,0)/a.length,lengths=(paths,top)=>paths.filter(p=>(p.points.reduce((n,q)=>n+q[1],0)/p.points.length<1/3)===top).map(p=>total([p]));
+ const focused=T.geometry({...s,traceConcentration:1},falloff,palette),even=T.geometry({...s,traceConcentration:0},falloff,palette);
+ const ratio=x=>mean(lengths(x,true))/mean(lengths(x,false));assert.ok(ratio(focused)>ratio(even));
+ assert.equal(T.geometry({...s,traceDensity:0},flat,palette).length,0);
 });
-test('thickness variation: zero is uniform, higher follows the light',()=>{
- const s={...settings,traceBend:0,traceCharacter:0,widthPx:1200,heightPx:800},palette=T.makePalette(s,F.palette(s));
+test('thickness: zero variation is uniform; higher variation follows the structure within a bounded range',()=>{
+ const s={...settings,widthPx:1200,heightPx:800,traceSwell:0,traceSilhouette:0},palette=T.makePalette(s,F.palette(s));
  const side=(paths,top)=>paths.filter(p=>(p.points.reduce((n,q)=>n+q[1],0)/p.points.length<1/3)===top).map(p=>p.width);
  const mean=a=>a.reduce((n,v)=>n+v,0)/a.length;
  const even=T.geometry({...s,traceWidthVariation:0},falloff,palette).map(p=>p.width);
  assert.ok(Math.max(...even)-Math.min(...even)<1e-12);
- const varied=T.geometry({...s,traceWidthVariation:1},falloff,palette);
- assert.ok(mean(side(varied,true))>mean(side(varied,false))*1.5);
+ const varied=T.geometry({...s,traceWidthVariation:1},falloff,palette),w=varied.map(p=>p.width);
+ assert.ok(mean(side(varied,true))>mean(side(varied,false))*1.2);
+ assert.ok(Math.min(...w)>=Math.max(...even)*.3-1e-12);
  const half=T.geometry({...s,traceWidthVariation:.5},falloff,palette);
  const spread=p=>Math.max(...p.map(q=>q.width))/Math.min(...p.map(q=>q.width));assert.ok(spread(half)<spread(varied));
+});
+test('swell thickens the middle; ends stay cut across at least 0.35 of it',()=>{
+ const s={...settings,traceSwell:1},palette=T.makePalette(s,F.palette(s)),p=T.stroke(run(Array(41).fill(.8)),.004,.01,s,palette,lane);
+ const edges=caps(p.points),span=([a,b])=>Math.abs(a[1]-b[1]);assert.equal(edges.length,2);
+ for(const e of edges){assert.ok(span(e)>=p.width*.35-1e-9);assert.ok(span(e)<p.width*.5);}
+ const flat=T.stroke(run(Array(41).fill(.8)),.004,.01,{...s,traceSwell:0},palette,lane);assert.ok(Math.abs(p.width-flat.width)<1e-9);
 });
 test('stroke width is independent of spacing',()=>{
  const s={...settings,traceBend:0,traceCharacter:0},model={aspect:2/3,diagonal:Math.hypot(1,2/3),origin:[-.05,-.05],sample:()=>[1,1,1,1]};
