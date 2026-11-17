@@ -255,7 +255,7 @@
       throw Error(
         'Кодирование H.264 недоступно в этом разрешении. Попробуйте 1920 × 1080 в Chrome или Edge.'
       );
-    const duration = s.duration,
+    const duration = LightField.cycle(s),
       total = Math.max(1, Math.round(duration * s.fps)),
       chunks = [];
     let description,
@@ -338,7 +338,7 @@
       throw Error(
         'Кодирование VP9 недоступно в этом разрешении. Попробуйте 1920 × 1080 в Chrome или Edge.'
       );
-    const duration = s.duration,
+    const duration = LightField.cycle(s),
       total = Math.max(1, Math.round(duration * s.fps));
     const chunks = [];
     let error = null,

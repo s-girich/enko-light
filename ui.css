@@ -112,3 +112,6 @@ input[type=range]::-moz-range-thumb {
 }
 .mode-placeholder{text-align:center;color:var(--muted-foreground)}
 main:has(> #settings[hidden]){grid-template-columns:minmax(0,1fr)}
+
+/* Style sections of another rendering mode stay in place but read as inactive. */
+details.inactive > summary span { color: var(--muted-foreground); }

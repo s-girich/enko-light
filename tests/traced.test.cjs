@@ -15,16 +15,18 @@ function field(s,black=false){
 }
 function build(s= settings,black=false){const model=T.reconstruct(s,field(s,black),F.motion(s,0)),palette=T.makePalette(s,F.palette(s));return {model,palette,paths:T.geometry(s,model,palette)};}
 test('empty source emits no strokes despite nonempty ray descriptors',()=>{assert.equal(build(settings,true).paths.length,0);});
-test('source-supported streams produce deterministic finite long polygons and limited colors',()=>{
- const a=build(),b=build();assert.ok(a.paths.length>10);assert.deepEqual(a.paths,b.paths);assert.equal(a.model.streams.length,2);
+test('lit lanes produce deterministic finite polygons in palette colours',()=>{
+ const a=build(),b=build();assert.ok(a.paths.length>10);assert.deepEqual(a.paths,b.paths);
  assert.ok(new Set(a.paths.map(p=>p.fill)).size<=settings.traceColors);
- for(const p of a.paths){assert.ok(p.points.length>=6);assert.ok(p.points.flat().every(Number.isFinite));assert.ok(a.palette.fills.includes(p.fill));}
- const stricter=build({...settings,traceThreshold:.7});assert.ok(stricter.paths.length<a.paths.length);
+ for(const p of a.paths){assert.ok(p.points.length>=4);assert.ok(p.points.flat().every(Number.isFinite));assert.ok(a.palette.fills.includes(p.fill));assert.ok(p.opacity>=0&&p.opacity<=1);}
+ const stricter=build({...settings,traceThreshold:.7}),area=r=>r.paths.reduce((n,p)=>n+p.width,0);
+ assert.ok(stricter.paths.length<a.paths.length||area(stricter)<area(a));
 });
 test('normalized paths survive export scaling and SVG contains only editable solid geometry',()=>{
  const {paths}=build(),large=build({...settings,widthPx:2400,heightPx:1600});assert.deepEqual(paths,large.paths);
  const svg=T.svg(settings,paths);assert.match(svg,/viewBox="0 0 1200 800"/);assert.match(svg,new RegExp(`fill="${settings.background}"`));assert.equal((svg.match(/<path /g)||[]).length,paths.length);assert.doesNotMatch(svg,/<image|filter|gradient/);
  assert.doesNotMatch(T.svg({...settings,transparent:true},paths),/<rect/);
+ assert.match(T.svg(settings,[{fill:'#ffffff',opacity:.35,points:[[0,0],[1,0],[1,1],[0,1]]}]),/opacity="0.35000"/);
 });
 test('stroke color controls preserve geometry and exact background',()=>{
  const base=build(),s={...settings,traceSaturation:0,traceContrast:1.5},changed=build(s);
@@ -35,84 +37,97 @@ test('browser script order preserves the new mode and sanitized controls in pres
  const context=vm.createContext({});context.window=context;
  for(const name of ['grid','traced','field'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8'),context);
  const F=context.LightField,s=F.clean({...F.defaults,mode:'traced',traceColors:100,traceSpacing:NaN});
- assert.equal(s.mode,'traced');assert.equal(s.traceColors,10);assert.equal(s.traceSpacing,3.8);
+ assert.equal(s.mode,'traced');assert.equal(s.traceColors,10);assert.equal(s.traceSpacing,2);
  assert.deepEqual(F.clean(JSON.parse(JSON.stringify(s))),s);
  const old=F.clean({...s,mode:'next',traceSpacing:1.8});assert.equal(old.mode,'traced');assert.equal(old.traceSpacing,1.8);
 });
-test('end profile cuts across full width instead of collapsing corners',()=>{
- const s={...settings,widthPx:1200,heightPx:1200,traceFlow:0};
- const model={aspect:1,diagonal:Math.SQRT2,origin:[-.1,.5],sample:()=>[1,1,1,1],streams:[{id:0,angle:0,extent:.001,width:.001,confidence:1,profile:Array(65).fill(.8),bounds:[-.001,.001]}]};
- const palette=T.makePalette(s,F.palette(s));
- const low=T.geometry({...s,traceTaper:.02},model,palette),high=T.geometry({...s,traceTaper:1},model,palette);
- assert.ok(high.length>0);assert.equal(low.length,high.length);
- for(const [i,p] of high.entries()){
-  const caps=points=>points.map((a,j)=>[a,points[(j+1)%points.length]]).filter(([a,b])=>Math.abs(a[1]-b[1])>1e-7);
-  const edges=caps(p.points),old=caps(low[i].points);assert.equal(edges.length,2);assert.equal(old.length,2);
-  const slopes=edges.map(([a,b])=>Math.abs((a[0]-b[0])/(a[1]-b[1])));
-  assert.ok(slopes.every(v=>Math.abs(v-.625)<1e-8));
-  const [[a,b],[c,d]]=edges;assert.ok(Math.abs((b[0]-a[0])*(d[1]-c[1])-(b[1]-a[1])*(d[0]-c[0]))<1e-10);
-  assert.deepEqual(low,high);
-  const width=Math.max(...p.points.map(p=>p[1]))-Math.min(...p.points.map(p=>p[1]));
-  assert.ok(edges.every(([a,b])=>Math.abs(Math.abs(a[1]-b[1])-width)<1e-9));
- }
+// A straight run along +x: light v at each point, lane direction (1, 0) so points are local.
+function run(values){return values.map((v,i)=>({u:i/(values.length-1)*.4,x:.1+i/(values.length-1)*.4,y:.5,v,half:.004*(.25+.75*v),color:[1,.8,.7],alpha:1}));}
+const lane={id:1,dx:1,dy:0};
+// End cuts are the only edges that cross the stroke's centre line (y = .5).
+function caps(points){return points.map((a,j)=>[a,points[(j+1)%points.length]]).filter(([a,b])=>(a[1]-.5)*(b[1]-.5)<0);}
+test('both ends keep the angled full-width cut',()=>{
+ const s={...settings},palette=T.makePalette(s,F.palette(s)),p=T.stroke(run(Array(41).fill(.8)),.004,.01,s,palette,lane);
+ const edges=caps(p.points);assert.equal(edges.length,2);
+ for(const [a,b] of edges)assert.ok(Math.abs(Math.abs((a[0]-b[0])/(a[1]-b[1]))-.625)<1e-8);
+ const [[a,b],[c,d]]=edges;assert.ok(Math.abs((b[0]-a[0])*(d[1]-c[1])-(b[1]-a[1])*(d[0]-c[0]))<1e-10);
+ const width=Math.max(...p.points.map(q=>q[1]))-Math.min(...p.points.map(q=>q[1]));
+ assert.ok(edges.every(([a,b])=>Math.abs(Math.abs(a[1]-b[1])-width)<1e-9));assert.ok(Math.abs(p.width-width)<1e-12);
 });
-function profile(value){return Array.from({length:161},(_,i)=>{const r=i/160,v=value(r);return {r,x:r,y:.5,value:v,local:v,shared:v,valid:true,color:[1,.7,.3],alpha:1};});}
-test('uniform light is continuous and internal gaps follow source valleys and controls',()=>{
- const s={...settings,traceLightInfluence:1,traceCoherence:.65,traceProminence:1};
- assert.equal(T.intervals(s,profile(()=>.8),1,.01).length,1);
- const valley=profile(r=>r>.43&&r<.57?.16:.8);
- assert.equal(T.intervals({...s,traceGaps:0},valley,1,.01).length,1);
- const split=T.intervals({...s,traceGaps:1},valley,1,.01);assert.equal(split.length,2);
- assert.ok(split[0].at(-1).r<.45&&split[1][0].r>.55);
- assert.equal(T.intervals({...s,traceLightInfluence:0,traceGaps:1},valley,1,.01).length,1);
- const notch=profile(r=>Math.abs(r-.5)<.003?.16:.8);
- assert.equal(T.intervals({...s,traceGaps:.7},notch,1,.01).length,1);
+test('ends are not narrowed when the light fades toward them',()=>{
+ const s={...settings},palette=T.makePalette(s,F.palette(s));
+ const fading=run(Array.from({length:41},(_,i)=>.15+.75*Math.sin(Math.PI*i/40))),p=T.stroke(fading,.004,.01,s,palette,lane);
+ const edges=caps(p.points),span=([a,b])=>Math.abs(a[1]-b[1]);assert.equal(edges.length,2);
+ // Each cut spans the full local width: the edge just inside each cut is as wide as the cut.
+ const halfAt=x=>Math.max(...p.points.filter(q=>Math.abs(q[0]-x)<.011).map(q=>Math.abs(q[1]-.5)));
+ const xs=p.points.map(q=>q[0]),lo=Math.min(...xs),hi=Math.max(...xs);
+ assert.ok(Math.abs(2*halfAt(lo+.02)-span(edges[0]))<1e-9||Math.abs(2*halfAt(lo+.02)-span(edges[1]))<1e-9);
+ assert.ok(Math.abs(2*halfAt(hi-.02)-span(edges[0]))<1e-9||Math.abs(2*halfAt(hi-.02)-span(edges[1]))<1e-9);
+ assert.ok(span(edges[0])>p.width*.5&&span(edges[1])>p.width*.5);
 });
-test('coherence uses a shared boundary while retaining each lane position',()=>{
- const s={...settings,traceLightInfluence:1,traceGaps:.4};
- const profiles=[.56,.65,.57].map(end=>profile(r=>.08+.72/(1+Math.exp((r-end)*80))));
- for(let i=0;i<profiles.length;i++)for(let j=0;j<profiles[i].length;j++)profiles[i][j].shared=profiles.reduce((sum,p)=>sum+p[j].local,0)/3;
- const endings=coherence=>profiles.map(p=>T.intervals({...s,traceCoherence:coherence},p,1,.01)[0].at(-1).r);
- const range=a=>Math.max(...a)-Math.min(...a),independent=endings(0),shared=endings(1);
- assert.ok(range(shared)<range(independent));
- assert.notDeepEqual(shared,shared.map(()=>shared[0]));
+// Vertical canvas with a source above it and Gaussian beams at the given angles.
+const tall=1920/1080,top=[.25,-.06*tall];
+function beams(list){return {aspect:tall,diagonal:Math.hypot(1,tall),origin:top,sample:(x,y)=>{const a=Math.atan2(y-top[1],x-top[0]),r=Math.hypot(x-top[0],y-top[1]);
+ return [.6,1,.7,Math.min(1,list.reduce((n,[angle,width,gain])=>n+gain*Math.exp(-(((a-angle)/width)**2)),0)*Math.exp(-r*.8))];}};}
+const tallSettings={...settings,widthPx:1080,heightPx:1920,originX:25,originY:-6};
+const three=()=>beams([[1,.1,1],[1.5,.08,.8],[2,.12,.6]]),one=()=>beams([[1.4,.15,1]]);
+const run3=(patch={},model=three())=>{const s={...tallSettings,...patch},palette=T.makePalette(s,F.palette(s));return {model,s,paths:T.geometry(s,model,palette)};};
+const polar=p=>{const c=p.points.reduce((n,q)=>[n[0]+q[0],n[1]+q[1]],[0,0]).map(v=>v/p.points.length);return Math.atan2(c[1]-top[1],c[0]-top[0]);};
+test('analysis finds each beam as its own group and keeps one smooth beam whole',()=>{
+ const {model}=run3(),found=model.structure.bundles.map(b=>b.angle);
+ assert.equal(found.length,3);[1,1.5,2].forEach((a,i)=>assert.ok(Math.abs(found[i]-a)<.05,found.join()));
+ assert.equal(run3({},one()).model.structure.bundles.length,1);
 });
-test('segmentation changes reuse sampled trajectories and preset sanitation retains new controls',()=>{
- const {model}=build(),a=T.analyze(settings,model);
- const changed={...settings,traceLightInfluence:.9,traceCoherence:1,traceGaps:.8};
- assert.equal(T.analyze(changed,model),a);
- const context=vm.createContext({});context.window=context;
- for(const name of ['grid','traced','field'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8'),context);
- const F=context.LightField,s=F.clean({...F.defaults,...changed,traceLegacy:true,mode:'traced'});
- for(const key of ['traceLightInfluence','traceCoherence','traceGaps'])assert.equal(s[key],changed[key]);
- assert.deepEqual(F.clean(JSON.parse(JSON.stringify(s))),s);
+test('beams are separated by an empty wedge that grows with separation',()=>{
+ const wedge=sep=>{const {model,s,paths}=run3({traceSeparation:sep,traceCharacter:0}),[b0,b1]=model.structure.bundles,border=(b0.right+b1.left)/2;
+  let min=Infinity;for(const p of paths)for(const [x,y] of p.points){const r=Math.hypot(x-top[0],y-top[1]),a=Math.atan2(y-top[1],x-top[0]);min=Math.min(min,r*Math.abs(a-border));}
+  return {min,pitch:model.structure.pitch,half:T.widthUnit(tall)*s.traceWidth*.5};};
+ const wide=wedge(1),narrow=wedge(0);assert.ok(wide.min>=2*wide.pitch-wide.half-1e-3);assert.ok(narrow.min<wide.min);
 });
-test('multiscale analysis retains repeated bright and dim zones at low detail threshold',()=>{
- const s={...settings,traceThreshold:0,traceLightInfluence:1,traceGaps:1,traceProminence:1,traceLength:.18};
- const data=profile(r=>r>.08&&r<.27?.8:r>.39&&r<.58?.32:r>.70&&r<.91?.14:.018);
- const runs=T.intervals(s,data,1,.01);
- assert.equal(runs.length,3);assert.ok(runs[2].some(p=>p.value===.14));
- assert.ok(runs[0].at(-1).r<runs[1][0].r&&runs[1].at(-1).r<runs[2][0].r);
- const accent=T.intervals({...s,traceProminence:0},data,1,.01);
- const length=runs=>runs.reduce((n,r)=>n+r.at(-1).r-r[0].r,0);
- assert.ok(length(accent)<length(runs));assert.ok(accent.length>0);
+test('lines gather toward the core of their group',()=>{
+ const spread=g=>{const {paths}=run3({traceGather:g,traceCharacter:0,traceSilhouette:0},one());return paths.reduce((n,p)=>n+Math.abs(polar(p)-1.4),0)/paths.length;};
+ assert.ok(spread(1)<spread(0)*.9);
 });
-test('source suppression thins crowded screen positions without moving sampled trajectories',()=>{
- const stroke=(id,y)=>({id,dx:1,dy:0,priority:1-id*.1,samples:Array.from({length:30},(_,i)=>({x:.01+i*.004,y,distance:Math.hypot(.01+i*.004,y),valid:true,value:.8,importance:.5}))});
- const analysis={pitch:.02,step:.005,strokes:[stroke(0,0),stroke(1,.004)]};
- const before=JSON.stringify(analysis.strokes);
- const s={...settings,traceProminence:1,traceWidth:.28};
- const base=T.densityMargins({...s,traceSourceSuppression:0},analysis,1),suppressed=T.densityMargins({...s,traceSourceSuppression:1},analysis,1);
- const kept=m=>[...m.values()].flat().filter(v=>v>=0).length;
- assert.deepEqual(base,suppressed);assert.ok(kept(suppressed)<60);assert.equal(JSON.stringify(analysis.strokes),before);
- const far={pitch:.02,step:.005,strokes:analysis.strokes.map(stroke=>({...stroke,samples:stroke.samples.map(p=>({...p,distance:2}))}))};
- assert.deepEqual([...T.densityMargins({...s,traceSourceSuppression:1},far,1).values()],[...T.densityMargins({...s,traceSourceSuppression:0},far,1).values()]);
+test('silhouette shortens edge lines and keeps the core',()=>{
+ const length=(sil,test)=>run3({traceSilhouette:sil,traceCharacter:0},one()).paths.filter(p=>test(p.edge)).reduce((n,p)=>{let m=0;for(const a of p.points)for(const b of p.points)m=Math.max(m,Math.hypot(a[0]-b[0],a[1]-b[1]));return n+m;},0);
+ assert.ok(length(1,e=>e>.6)<length(0,e=>e>.6)*.8);
+ assert.ok(length(1,e=>e<.2)>length(0,e=>e<.2)*.8);
 });
-test('extended spacing reduces candidate strokes and selection controls reuse their centerlines',()=>{
- const {model}=build(),dense=T.analyze({...settings,traceSpacing:4},model),sparse=T.analyze({...settings,traceSpacing:20},model);
- assert.ok(sparse.strokes.length<dense.strokes.length/2);
- assert.equal(T.analyze({...settings,traceSpacing:20,traceProminence:0,traceSourceSuppression:1},model),sparse);
- assert.equal(T.specs.find(x=>x[0]==='traceSpacing')[3],20);
+test('strokes in a group are straight rays from the source',()=>{
+ const {paths,s}=run3({traceCharacter:0}),half=T.widthUnit(tall)*s.traceWidth*.5;assert.ok(paths.length>10);
+ for(const p of paths){const a=polar(p),d=[Math.cos(a),Math.sin(a)];
+  for(const [x,y] of p.points)assert.ok(Math.abs((x-top[0])*d[1]-(y-top[1])*d[0])<=half*1.1+1e-6);}
+});
+test('analysis is reused when only drawing controls change',()=>{
+ const model=three(),s={...tallSettings},palette=T.makePalette(s,F.palette(s));T.geometry(s,model,palette);const first=model.structure;
+ T.geometry({...s,traceWidth:.6,traceSilhouette:1,traceCharacter:1,traceSeparation:.9},model,palette);assert.equal(model.structure,first);
+ T.geometry({...s,traceScale:.9},model,palette);assert.notEqual(model.structure,first);
+});
+// Light falling off with distance from a source at the left edge, brighter in the upper half.
+const falloff={aspect:2/3,diagonal:Math.hypot(1,2/3),origin:[-.05,1/3],sample:(x,y)=>[1,.85,.75,Math.min(1,Math.exp(-1.6*Math.hypot(x+.05,y-1/3))*(y<1/3?1:.45))]};
+test('break-up places gaps on light contours; zero keeps lanes whole',()=>{
+ const s={...settings,traceBend:0,widthPx:1200,heightPx:800},palette=T.makePalette(s,F.palette(s));
+ const whole=T.geometry({...s,traceCharacter:0},falloff,palette),broken=T.geometry({...s,traceCharacter:1},falloff,palette);
+ assert.equal(new Set(whole.map(p=>p.lane)).size,whole.length);assert.ok(broken.length>whole.length*1.5);
+ const flat={...falloff,sample:()=>[1,.85,.75,.8]};
+ const plain=T.geometry({...s,traceCharacter:1},flat,palette);assert.equal(new Set(plain.map(p=>p.lane)).size,plain.length);
+});
+test('thickness variation: zero is uniform, higher follows the light',()=>{
+ const s={...settings,traceBend:0,traceCharacter:0,widthPx:1200,heightPx:800},palette=T.makePalette(s,F.palette(s));
+ const side=(paths,top)=>paths.filter(p=>(p.points.reduce((n,q)=>n+q[1],0)/p.points.length<1/3)===top).map(p=>p.width);
+ const mean=a=>a.reduce((n,v)=>n+v,0)/a.length;
+ const even=T.geometry({...s,traceWidthVariation:0},falloff,palette).map(p=>p.width);
+ assert.ok(Math.max(...even)-Math.min(...even)<1e-12);
+ const varied=T.geometry({...s,traceWidthVariation:1},falloff,palette);
+ assert.ok(mean(side(varied,true))>mean(side(varied,false))*1.5);
+ const half=T.geometry({...s,traceWidthVariation:.5},falloff,palette);
+ const spread=p=>Math.max(...p.map(q=>q.width))/Math.min(...p.map(q=>q.width));assert.ok(spread(half)<spread(varied));
+});
+test('stroke width is independent of spacing',()=>{
+ const s={...settings,traceBend:0,traceCharacter:0},model={aspect:2/3,diagonal:Math.hypot(1,2/3),origin:[-.05,-.05],sample:()=>[1,1,1,1]};
+ const palette=T.makePalette(s,F.palette(s)),w=sp=>Math.max(...T.geometry({...s,traceSpacing:sp},model,palette).map(p=>p.width));
+ assert.equal(T.widthUnit(.5),.019);assert.ok(Math.abs(w(2)-w(10))<1e-12);
+ assert.ok(T.geometry({...s,traceSpacing:10},model,palette).length<T.geometry({...s,traceSpacing:2},model,palette).length/2);
 });
 test('fixed nib settings and character migration survive preset round trips',()=>{
  const ctx=vm.createContext({});ctx.window=ctx;
@@ -121,26 +136,5 @@ test('fixed nib settings and character migration survive preset round trips',()=
  assert.equal(old.traceFlow,1);assert.equal(old.traceTaper,.25);assert.equal(old.traceSourceSuppression,1);assert.equal(old.traceLightInfluence,.9);assert.equal(old.traceGaps,.8);assert.equal(old.traceLegacy,true);
  assert.deepEqual(F.clean(JSON.parse(JSON.stringify(old))),old);
  const changed=F.clean({...old,traceLegacy:false,traceCharacter:1});assert.equal(changed.traceGaps,.65);assert.ok(changed.traceCoherence>old.traceCoherence);
- const shown=T.visibleSpecs.map(s=>s[0]);for(const key of ['traceFlow','traceTaper','traceSourceSuppression','traceLightInfluence','traceCoherence','traceGaps','traceProminence'])assert.ok(!shown.includes(key));assert.ok(shown.includes('traceCharacter'));
-});
-test('isolated source strokes are never removed by a radial mask',()=>{
- const stroke={id:0,dx:1,dy:0,priority:0,samples:[0,.001,.1,1].map(x=>({x,y:0,distance:x,valid:true,value:.8,importance:.6}))};
- const result=T.densityMargins(settings,{pitch:.02,step:.01,strokes:[stroke]},1).get(0);assert.deepEqual(result,[1,1,1,1]);
-});
-test('spacing is independent of width and SVG preserves analytic segment opacity',()=>{
- assert.equal(T.widthUnit(.5),.019);
- const {paths}=build();assert.ok(paths.every(p=>p.opacity>=0&&p.opacity<=1));
- const svg=T.svg(settings,[{fill:'#ffffff',opacity:.35,points:[[0,0],[1,0],[1,1],[0,1]]}]);assert.match(svg,/opacity="0.35000"/);
- const data=profile(()=>.8),s={...settings,traceProminence:1,traceGaps:0};
- const a=T.intervals(s,data,1,.01,Array(data.length).fill(-.02)),b=T.intervals(s,data,1,.01,Array(data.length).fill(.04));
- assert.ok(a.length&&b.length);assert.ok(a[0].opacity<b[0].opacity);
-});
-test('changing spacing leaves the same isolated center stroke width unchanged',()=>{
- const s={...settings,widthPx:1000,heightPx:500,rotation:0,traceProminence:1};
- const model={aspect:.5,diagonal:Math.hypot(1,.5),origin:[-.1,.25],sample:()=>[1,1,1,1],streams:[{id:0,angle:0,extent:.001,width:.001,confidence:1,profile:Array(65).fill(1),bounds:[-.001,.001]}]};
- const palette=T.makePalette(s,F.palette(s));
- const a=T.geometry({...s,traceSpacing:3.8},model,palette),b=T.geometry({...s,traceSpacing:10},model,palette);
- assert.equal(a.length,1);assert.equal(b.length,1);
- const width=p=>Math.max(...p.points.map(p=>p[1]))-Math.min(...p.points.map(p=>p[1]));
- assert.ok(Math.abs(width(a[0])-width(b[0]))<1e-12);
+ const shown=T.visibleSpecs.map(s=>s[0]);for(const key of ['traceFlow','traceTaper','traceSourceSuppression','traceLightInfluence','traceCoherence','traceGaps','traceProminence'])assert.ok(!shown.includes(key));assert.ok(shown.includes('traceCharacter'));for(const key of ['traceScale','traceSeparation','traceGather','traceSilhouette'])assert.ok(shown.includes(key));
 });

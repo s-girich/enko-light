@@ -139,11 +139,11 @@
       };
     });
   }
+  // Real playback length of one seamless loop: `duration` is the loop at speed 1.
+  const cycle = s => s.duration / s.speed;
   function loop(s, t) {
-    const duration = s.duration,
-      linear = (2 * Math.PI * (((t % duration) + duration) % duration)) / duration;
-    // A smooth, monotonic time warp redistributes motion inside the fixed loop.
-    const phase = linear + ((s.speed - 1) / (s.speed + 1)) * Math.sin(linear);
+    const duration = cycle(s),
+      phase = (2 * Math.PI * (((t % duration) + duration) % duration)) / duration;
     return {
       phase,
       duration,
@@ -315,7 +315,7 @@
       fromLch(ink(-0.3), c * 0.5, h + sep),
     ];
   }
-  const api = { groups, defaults, clean, random, rays, loop, motion, rgb, palette, inkPalette };
+  const api = { groups, defaults, clean, random, rays, cycle, loop, motion, rgb, palette, inkPalette };
   if (typeof module !== 'undefined') module.exports = api;
   else root.LightField = api;
 })(globalThis);

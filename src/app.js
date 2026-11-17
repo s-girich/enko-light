@@ -8,6 +8,8 @@
     busy = false,
     dirty = true,
     last = 0,
+    lastCycle = 0,
+    focusedMode = null,
     abort = null;
   const inputs = new Map(),
     drafts = new Map();
@@ -83,6 +85,8 @@
           richness: 'Многоцветность',
           gridSizeVariation: 'Размер по яркости',
           core: 'Высветление сердцевины',
+          duration: 'Цикл при скорости 1, с',
+          density: 'Плотность лучей',
         }[key] || originalLabel;
     const row = document.createElement('div');
     row.className = 'control';
@@ -120,8 +124,10 @@
     body.append(row);
     rows.set(key, row);
   }
+  const sectionDetails = new Map();
   for (const [index, [title, keys]] of P.sections.entries()) {
-    const body = section(title, $('controls'), index === 0);
+    const body = section(title, $('controls'));
+    sectionDetails.set(title, body.parentElement);
     if (index === 0) {
       const cornerRow = document.createElement('div');
       cornerRow.className = 'corners';
@@ -148,23 +154,13 @@
       body.append(hint);
     }
   }
-  const primary = new Set([
-    ...P.sections.flatMap(s => s[1]),
-    'width',
-    'divergence',
-    'coreWidth',
-    'coreWidthMotion',
-  ]);
-  // Redundant multipliers are fixed for new studies, retained in legacy presets without visible duplicate controls.
-  for (const [title, list] of F.groups) {
-    const extra = list.filter(([key]) => !primary.has(key));
-    if (extra.length) {
-      const body = section(title, $('proBody'));
-      extra.forEach(([key]) => control(key, body));
-    }
+  for (const [title, keys] of P.pro) {
+    const body = section(title, $('proBody'));
+    keys.forEach(key => control(key, body));
   }
-  for (const [key] of TracedRays.visibleSpecs) control(key, $('traceBody'));
-  for (const [key] of GridView.specs)
+  for (const [key] of TracedRays.visibleSpecs)
+    if (!P.hiddenControls.has(key)) control(key, $('traceBody'));
+  for (const [key] of GridView.specs.filter(([k]) => !P.hiddenControls.has(k)))
     control(
       key,
       key.startsWith('gridPrint')
@@ -289,14 +285,27 @@
     const grid = state.mode === 'grid',
       text = state.gridModule === 'text';
     const traced = state.mode === 'traced';
-    $('traceControls').hidden = !traced;
+    // Fixed section order: a mode change only expands its style sections and collapses the rest.
+    if (state.mode !== focusedMode) {
+      focusedMode = state.mode;
+      const style = {
+        Лучи: state.mode === 'light',
+        'Свет и цвет': state.mode === 'light',
+        gridControls: grid,
+        traceControls: traced,
+      };
+      for (const [key, open] of Object.entries(style))
+        (sectionDetails.get(key) || $(key)).open = open;
+    }
+    $('gridControls').classList.toggle('inactive', !grid);
+    $('traceControls').classList.toggle('inactive', !traced);
+    $('gridPro').classList.toggle('inactive', !grid);
     for (const [mode, tab] of modeTabs) {
       const active = mode === state.mode;
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
     }
     $('modePanel').setAttribute('aria-labelledby', 'tab-' + state.mode);
-    $('gridControls').hidden = $('gridPro').hidden = !grid;
     for (const key of ['gridSymbols', 'gridAlignTextRows', 'gridOrderedText'])
       rows.get(key).hidden = !text;
     rows.get('gridSolidThreshold').hidden = !state.gridSolidAreas;
@@ -304,8 +313,8 @@
     svgButton.hidden = state.gridModule !== 'svg';
     for (const [key, macro] of Object.entries(P.macros)) $(key).value = macro.read(state);
     $('animationHint').textContent =
-      'Амплитуда — сила изменений, скорость — темп внутри цикла. Полный цикл: ' +
-      state.duration.toFixed(1).replace('.', ',') +
+      'Скорость меняет темп и длину цикла. Полный цикл: ' +
+      F.cycle(state).toFixed(1).replace('.', ',') +
       ' с.';
     for (const button of document.querySelectorAll('[data-corner]')) {
       const c = P.corners[Number(button.dataset.corner)];
@@ -335,7 +344,7 @@
       })
     );
     $('play').textContent = state.animate ? 'Пауза' : 'Пуск';
-    $('timeline').max = state.duration;
+    $('timeline').max = F.cycle(state);
     $('dimensions').textContent = `${state.widthPx} × ${state.heightPx}`;
     const o = $('origin');
     o.style.left = `${state.originX}%`;
@@ -528,6 +537,7 @@
     const r = $('artboard').getBoundingClientRect();
     state.originX = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
     state.originY = Math.max(0, Math.min(100, ((e.clientY - r.top) / r.height) * 100));
+    state = P.aim(state);
     sync();
   };
   handle.onpointerup = e => handle.releasePointerCapture(e.pointerId);
@@ -540,7 +550,9 @@
     }[e.key];
     if (axis) {
       e.preventDefault();
-      state = F.clean({ ...state, [axis[0]]: state[axis[0]] + axis[1] * (e.shiftKey ? 5 : 1) });
+      state = P.aim(
+        F.clean({ ...state, [axis[0]]: state[axis[0]] + axis[1] * (e.shiftKey ? 5 : 1) })
+      );
       sync();
     }
   };
@@ -749,7 +761,11 @@
   function frame(now) {
     if (!busy) {
       if (state.animate) time += (now - (last || now)) / 1000;
-      time %= state.duration;
+      // Keep the loop phase when speed or duration changes the cycle length.
+      const cycle = F.cycle(state);
+      if (lastCycle && cycle !== lastCycle) time *= cycle / lastCycle;
+      lastCycle = cycle;
+      time %= cycle;
       if (dirty || state.animate) {
         try {
           const [w, h] = fit();

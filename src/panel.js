@@ -2,39 +2,82 @@
   'use strict';
   const sections = [
     ['Лучи', ['rotation', 'spread', 'length', 'count', 'thickness', 'edges', 'variation']],
-    ['Свет и цвет', ['intensity', 'bloom', 'contrast', 'richness', 'saturation']],
-    ['Анимация', ['motionIntensity', 'speed', 'duration', 'movement', 'pulse', 'shapeMotion']],
+    ['Свет и цвет', ['intensity', 'glow', 'contrast', 'richness']],
+    ['Анимация', ['motionIntensity', 'speed', 'motionShape', 'motionLight', 'motionColor']],
   ];
+  // Compact PRO: everything else stays in state (presets) but has no control.
+  const pro = [
+    ['Источник', ['originX', 'originY']],
+    ['Лучи', ['asymmetry']],
+    ['Цвет', ['core', 'blending', 'warmth', 'separation']],
+    ['Анимация', ['duration', 'seed']],
+  ];
+  // Animation groups scale their members proportionally, so legacy presets keep their ratios.
+  // The slider shows the strongest member; at zero it restores the default profile.
+  const motionGroups = {
+    motionShape: [
+      'countMotion',
+      'densityMotion',
+      'thicknessMotion',
+      'sharpnessMotion',
+      'softnessMotion',
+      'asymmetryMotion',
+      'variationMotion',
+      'coreWidthMotion',
+      'movement',
+    ],
+    motionLight: [
+      'exposureMotion',
+      'breathing',
+      'bloomMotion',
+      'penumbraMotion',
+      'contrastMotion',
+      'coreMotion',
+      'flicker',
+    ],
+    motionColor: ['colorMotion'],
+  };
+  function group(keys, label) {
+    const defaults =
+      typeof LightField !== 'undefined' ? LightField.defaults : require('./field.js').defaults;
+    const peak = (s, from = s) => Math.max(...keys.map(k => from[k] ?? 0));
+    return {
+      label,
+      read: s => peak(s),
+      write: (s, v) => {
+        const current = peak(s),
+          base = current > 0 ? s : defaults,
+          scale = v / (current > 0 ? current : peak(defaults));
+        return { ...s, ...Object.fromEntries(keys.map(k => [k, Math.min(1, base[k] * scale)])) };
+      },
+    };
+  }
+  // Glow = penumbra plus a bloom curve through the default (0.15 -> 0.006) up to bloom 1.
+  const GLOW_BLOOM_POWER = 2.7;
   const macros = {
     edges: {
       label: 'Мягкость краёв',
       read: s => s.softness,
       write: (s, v) => ({ ...s, softness: v, sharpness: 1 - v }),
     },
-    pulse: {
-      label: 'Пульсация света',
-      read: s => s.exposureMotion,
-      write: (s, v) => ({ ...s, exposureMotion: v, breathing: v }),
+    glow: {
+      label: 'Свечение',
+      read: s => s.penumbra,
+      write: (s, v) => ({ ...s, penumbra: v, bloom: Math.pow(v, GLOW_BLOOM_POWER) }),
     },
-    shapeMotion: {
-      label: 'Дыхание формы',
-      read: s => s.thicknessMotion,
-      write: (s, v) => ({
-        ...s,
-        thicknessMotion: v,
-        coreWidthMotion: v * 0.65,
-        softnessMotion: v * 0.8,
-      }),
-    },
+    motionShape: group(motionGroups.motionShape, 'Движение формы'),
+    motionLight: group(motionGroups.motionLight, 'Движение света'),
+    motionColor: group(motionGroups.motionColor, 'Движение цвета'),
   };
   const tips = {
     motionIntensity:
-      'Амплитуда — сила изменений формы, яркости и цвета. Не скорость. При нуле изображение неподвижно.',
-    speed: 'Меняет темп движения внутри цикла. Время полного цикла остаётся прежним.',
-    duration: 'Время полного цикла в секундах.',
-    edges: 'Одновременно смягчает лучи и снижает чёткость их границ. Раздельная настройка — в ПРО.',
-    pulse: 'Объединяет изменение экспозиции и дыхание яркости.',
-    shapeMotion: 'Согласованно меняет толщину, сердцевину и мягкость лучей.',
+      'Общая сила анимации. При нуле изображение неподвижно.',
+    speed: 'Темп движения. Чем быстрее, тем короче цикл; цикл остаётся замкнутым.',
+    edges: 'Одновременно смягчает лучи и снижает чёткость их границ.',
+    glow: 'Полутень и ореол вокруг лучей.',
+    motionShape: 'Количество, толщина, мягкость и колебание лучей.',
+    motionLight: 'Пульсация яркости, ореола и контраста, мерцание.',
+    motionColor: 'Перетекание оттенков вдоль лучей.',
   };
   const corners = [
     ['↘', 'Сверху слева', -6, -6],
@@ -42,25 +85,31 @@
     ['↗', 'Снизу слева', -6, 106],
     ['↖', 'Снизу справа', 106, 106],
   ];
+  // Points the rays from the source toward the canvas centre; keeps rotation at the centre itself.
+  function aim(s) {
+    const dx = (50 - s.originX) * s.widthPx,
+      dy = (50 - s.originY) * s.heightPx;
+    if (Math.hypot(dx / s.widthPx, dy / s.heightPx) < 2) return s;
+    return { ...s, rotation: ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360 };
+  }
   function corner(s, index) {
     const [, , x, y] = corners[index];
-    const dx = (50 - x) * s.widthPx,
-      dy = (50 - y) * s.heightPx;
-    return {
-      ...s,
-      originX: x,
-      originY: y,
-      rotation: ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360,
-    };
+    return aim({ ...s, originX: x, originY: y });
   }
-  const gridMain = [
-    'gridSize',
+  const gridMain = ['gridSize', 'gridBaseSize', 'gridSizeVariation'];
+  // Fixed by visual comparison: still in state and presets, no control.
+  const hiddenControls = new Set([
+    'gridRasterSmoothness',
     'gridDensity',
     'gridDensityContrast',
-    'gridBaseSize',
-    'gridSizeVariation',
-  ];
-  const api = { sections, macros, tips, corners, corner, gridMain };
+    'traceSaturation',
+    'traceContrast',
+    'traceThreshold',
+    // Superseded line-based controls; keys stay in presets without effect.
+    'traceLean',
+    'traceBend',
+  ]);
+  const api = { sections, pro, macros, motionGroups, tips, corners, aim, corner, gridMain, hiddenControls };
   if (typeof module !== 'undefined') module.exports = api;
   else root.LightPanel = api;
 })(globalThis);

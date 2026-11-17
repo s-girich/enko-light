@@ -1,9 +1,14 @@
-/* Source-constrained stream reconstruction. Coordinates use canvas-width units. */
+/* Strokes: groups of strokes built from the structure of the analysed light. Canvas-width units. */
 (function (root) {
   'use strict';
   const specs = [
-    ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 3.8],
+    ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 2],
     ['traceWidth', 'Толщина', 0.1, 1, 0.01, 0.28],
+    ['traceWidthVariation', 'Разброс толщины', 0, 1, 0.01, 0.6],
+    ['traceScale', 'Масштаб структур', 0, 1, 0.01, 0.35],
+    ['traceSeparation', 'Разделение', 0, 1, 0.01, 0.6],
+    ['traceGather', 'Сбор к ядру', 0, 1, 0.01, 0.4],
+    ['traceSilhouette', 'Силуэт', 0, 1, 0.01, 0.6],
     ['traceLength', 'Длина', 0.08, 1.5, 0.01, 0.36],
     ['traceTaper', 'Форма окончания', 0.02, 1, 0.01, 0.25],
     ['traceFlow', 'Следование направлению', 0, 1, 0.01, 1],
@@ -16,7 +21,9 @@
     ['traceGaps', 'Просветы', 0, 1, 0.01, 0.4],
     ['traceSourceSuppression', 'Подавление источника', 0, 1, 0.01, 1],
     ['traceProminence', 'Выраженность лучей', 0, 1, 0.01, 0.6],
-    ['traceCharacter', 'Характер света', 0, 1, 0.01, 0.5],
+    ['traceCharacter', 'Дробление', 0, 1, 0.01, 0.5],
+    ['traceBend', 'Течение', 0, 1, 0.01, 0.5],
+    ['traceLean', 'Наклон пучков', 0, 1, 0.01, 0.35],
   ];
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
   const fixed = { traceFlow: 1, traceTaper: 0.25, traceSourceSuppression: 1 };
@@ -222,472 +229,411 @@
       fills: anchors(ink).map(rgb => rgbHex(adjust(rgb))),
     };
   }
-  // Cache trajectory sampling independently of segmentation and color controls.
-  function analyze(s, model) {
-    s = { ...s, ...fixed };
-    const key = JSON.stringify([s.traceSpacing, s.traceFlow]);
-    if (model.strokeAnalysis?.key === key) return model.strokeAnalysis;
-    const { aspect, diagonal, origin, sample, streams } = model;
-    const pitch = (Math.min(1, aspect) * s.traceSpacing) / 100,
-      anchor = diagonal * 0.7,
-      step = diagonal / 220;
-    const strokes = [];
-    const support = (stream, a) => {
-      const delta = wrap(a - stream.angle),
-        u = (delta / stream.extent + 1) * 32;
-      if (u < 0 || u > 64) return 0;
-      const i = Math.min(63, Math.floor(u)),
-        profile = stream.profile[i] * (1 - u + i) + stream.profile[i + 1] * (u - i);
-      return (
-        profile *
-        Math.exp(-0.5 * (delta / Math.max(0.012, stream.width * 1.5)) ** 2) *
-        stream.confidence
-      );
-    };
-    for (const stream of streams) {
-      const group = [],
-        radius = anchor * Math.tan(Math.min(0.95, stream.extent));
-      const lanes = Math.min(220, Math.ceil(radius / pitch));
-      for (let lane = -lanes; lane <= lanes; lane++) {
-        const offset = lane * pitch,
-          delta = Math.atan2(offset, anchor) * s.traceFlow;
-        const angle = stream.angle + delta,
-          dx = Math.cos(angle),
-          dy = Math.sin(angle);
-        const lateral = offset * (1 - s.traceFlow),
-          ox = origin[0] - Math.sin(stream.angle) * lateral,
-          oy = origin[1] + Math.cos(stream.angle) * lateral;
-        let near = 0,
-          far = diagonal * 2;
-        for (const [o, d, edge] of [
-          [ox, dx, 1],
-          [oy, dy, aspect],
-        ]) {
-          if (Math.abs(d) < 1e-9) {
-            if (o < 0 || o > edge) far = -1;
-            continue;
-          }
-          const a = -o / d,
-            b = (edge - o) / d;
-          near = Math.max(near, Math.min(a, b));
-          far = Math.min(far, Math.max(a, b));
-        }
-        if (far <= near) continue;
-        const count = Math.ceil((far - near) / step),
-          samples = [];
-        for (let j = 0; j <= count; j++) {
-          const r = near + ((far - near) * j) / count,
-            x = ox + dx * r,
-            y = oy + dy * r,
-            a = Math.atan2(y - origin[1], x - origin[0]);
-          const light = sample(x, y),
-            strength = support(stream, a);
-          let owner = strength > 0;
-          for (const other of streams) {
-            if (other.id === stream.id) continue;
-            const value = support(other, a);
-            if (
-              value > strength + 1e-9 ||
-              (Math.abs(value - strength) < 1e-9 && other.id < stream.id)
-            ) {
-              owner = false;
-              break;
-            }
-          }
-          const value = energy(light) * Math.sqrt(stream.confidence);
-          const inBounds =
-            wrap(a - stream.angle) >= stream.bounds[0] &&
-            wrap(a - stream.angle) <= stream.bounds[1];
-          // Small transverse footprint; no isotropic blur across separate streams.
-          const side = pitch * 0.22,
-            transverse =
-              ((energy(sample(x - dy * side, y + dx * side)) +
-                energy(sample(x + dy * side, y - dx * side))) *
-                Math.sqrt(stream.confidence)) /
-              2;
-          samples.push({
-            x,
-            y,
-            r,
-            u: (x - origin[0]) * Math.cos(stream.angle) + (y - origin[1]) * Math.sin(stream.angle),
-            value,
-            color: light.slice(0, 3),
-            alpha: light[3],
-            valid: owner && inBounds,
-            transverse,
-            raw: value * 0.7 + transverse * 0.3,
-          });
-        }
-        for (let j = 0; j < samples.length; j++) {
-          const p = samples[j];
-          let sum = p.raw * 2,
-            weight = 2;
-          for (const k of [j - 1, j + 1])
-            if (samples[k]?.valid === p.valid) {
-              sum += samples[k].raw;
-              weight++;
-            }
-          p.local = sum / weight;
-        }
-        group.push({ stream, lane, dx, dy, samples });
+  // Strokes from the structure of the light. First the light is read as structures: beams run
+  // outward from the source, so the light summed along each direction gives an angular profile;
+  // its peaks are beams, deep valleys separate them, and convex shoulders inside a beam split it
+  // into feathers. Then every structure builds its own group of straight strokes: lines gather
+  // toward the group's core, thickness follows the group's own light (volume), edge lines need
+  // more light and end sooner (silhouette), and pauses sit on the group's light contours.
+  const ctz = k => 31 - Math.clz32(k & -k);
+  function hash(a, b = 0) {
+    let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
+    h ^= h >>> 15;
+    h = Math.imul(h, 0x2c1b3c6d);
+    h ^= h >>> 12;
+    return (h >>> 0) / 4294967296;
+  }
+  const valueNoise = u => {
+    const i = Math.floor(u),
+      f = smooth(u - i);
+    return (hash(i, 77) - 0.5) * (1 - f) + (hash(i + 1, 77) - 0.5) * f;
+  };
+  const RADII = 200,
+    ANGLES = 512,
+    // Required spacing grows near the source, so converging lines thin out instead of clustering.
+    SOURCE_SPACING = 1.6,
+    SOURCE_RADIUS = 0.14,
+    // A valley splits beams when it is below this share of the lower neighbouring peak.
+    BEAM_VALLEY = 0.85,
+    // A shoulder splits a beam into feathers when its curvature reaches this share of the strongest.
+    FEATHER_CURVE = 0.15,
+    // Gap between feathers relative to the gap between beams.
+    FEATHER_GAP = 0.35;
+  const spacingAt = (pitch, rMax, r) =>
+    pitch * (1 + SOURCE_SPACING * Math.exp(-r / (SOURCE_RADIUS * rMax)));
+  // Bright reference level of the analysed light: 98th percentile on a fixed grid, so it moves
+  // continuously with the light during animation (no random sampling, no per-frame jumps).
+  function brightLevel(model) {
+    if (model.brightLevel) return model.brightLevel;
+    const values = [];
+    for (let i = 0; i < 64; i++)
+      for (let j = 0; j < 64; j++)
+        values.push(energy(model.sample((i + 0.5) / 64, ((j + 0.5) / 64) * model.aspect)));
+    values.sort((a, b) => a - b);
+    return (model.brightLevel = Math.max(0.05, values[Math.floor(values.length * 0.98)]));
+  }
+  const average = (values, radius) => {
+    radius = Math.max(0, Math.floor(radius));
+    const out = new Float64Array(values.length);
+    for (let i = 0; i < values.length; i++) {
+      let sum = 0,
+        n = 0;
+      for (let j = Math.max(0, i - radius); j <= Math.min(values.length - 1, i + radius); j++) {
+        sum += values[j];
+        n++;
       }
-      // Align neighboring profiles by distance along the stream, not array index
-      // or canvas axes. Only immediately adjacent lanes of the same stream mix.
-      const at = (stroke, u) => {
-        const a = stroke.samples,
-          first = a[0],
-          last = a[a.length - 1];
-        if (u < first.u || u > last.u) return null;
-        const t = ((u - first.u) / (last.u - first.u)) * (a.length - 1),
-          i = Math.min(a.length - 2, Math.floor(t)),
-          f = t - i;
-        if (!a[i].valid || !a[i + 1].valid) return null;
-        return a[i].local * (1 - f) + a[i + 1].local * f;
-      };
-      for (let i = 0; i < group.length; i++) {
-        const stroke = group[i];
-        for (const p of stroke.samples) {
-          let sum = p.local * 2,
-            weight = 2;
-          for (const k of [i - 1, i + 1])
-            if (group[k] && Math.abs(group[k].lane - stroke.lane) === 1) {
-              const value = at(group[k], p.u);
-              if (value !== null) {
-                sum += value;
-                weight++;
-              }
-            }
-          p.shared = sum / weight;
-        }
-        const dr = (stroke.samples.at(-1).r - stroke.samples[0].r) / (stroke.samples.length - 1);
-        const fineRadius = Math.max(2, Math.round((diagonal * 0.012) / dr)),
-          broadRadius = Math.max(fineRadius + 2, Math.round((diagonal * 0.08) / dr));
-        const features = measure(
-          stroke.samples.map(p => p.local),
-          fineRadius,
-          broadRadius
-        );
-        stroke.samples.forEach((p, j) => {
-          p.features = features[j];
-          const transverse =
-            Math.abs(p.local - (p.transverse ?? p.shared)) / Math.max(0.04, p.local, p.shared);
-          p.importance = clamp(features[j].importance + transverse * 0.65);
-          p.distance = Math.hypot(p.x - origin[0], p.y - origin[1]);
-        });
-        stroke.id = strokes.length;
-        stroke.priority =
-          stroke.samples.reduce((v, p) => v + (p.valid ? p.importance : 0), 0) /
-          stroke.samples.length;
-        strokes.push(stroke);
+      out[i] = sum / n;
+    }
+    return out;
+  };
+  // Split [start, end] of a profile at valleys deeper than `depth` of the lower neighbour peak.
+  function splitValleys(values, start, end, depth) {
+    const out = [];
+    let from = start;
+    for (let k = start + 1; k < end; k++) {
+      if (!(values[k] <= values[k - 1] && values[k] <= values[k + 1])) continue;
+      let left = 0,
+        right = 0;
+      for (let q = from; q <= k; q++) left = Math.max(left, values[q]);
+      for (let q = k; q <= end; q++) right = Math.max(right, values[q]);
+      if (values[k] < depth * Math.min(left, right)) {
+        out.push([from, k]);
+        from = k;
       }
     }
-    return (model.strokeAnalysis = { key, pitch, widthScale: widthUnit(aspect), step, strokes });
+    out.push([from, end]);
+    return out;
   }
-
-  // Two longitudinal scales plus transverse evidence. Relative contrast keeps
-  // a dim but distinct secondary feather from being lost beside a bright core.
-  function measure(signal, fineRadius, broadRadius) {
-    return signal.map((value, i) => {
-      let fine = 0,
-        n = 0,
-        mean = 0,
-        count = 0,
-        lo = Infinity,
-        hi = 0;
-      for (
-        let j = Math.max(0, i - broadRadius);
-        j <= Math.min(signal.length - 1, i + broadRadius);
-        j++
-      ) {
-        mean += signal[j];
-        count++;
-        lo = Math.min(lo, signal[j]);
-        hi = Math.max(hi, signal[j]);
-        if (Math.abs(j - i) <= fineRadius) {
-          fine += signal[j];
-          n++;
+  // Split a beam into feathers at its most convex points (shoulders between blended rays).
+  // A shoulder counts only between two rays: a clearly concave (ray-like) part on each side.
+  // The flanks of a single smooth beam are convex too, but have no ray beyond them.
+  function splitShoulders(values, start, end, minWidth) {
+    const curve = q => values[q - 1] - 2 * values[q] + values[q + 1];
+    let strongest = 0;
+    for (let q = start + 1; q < end; q++) strongest = Math.max(strongest, Math.abs(curve(q)));
+    const limit = FEATHER_CURVE * strongest,
+      ray = (from, to) => {
+        for (let q = Math.max(start + 1, from); q <= Math.min(end - 1, to); q++)
+          if (curve(q) < -limit) return true;
+        return false;
+      };
+    const out = [];
+    let from = start;
+    for (let q = start + 2; q < end - 1; q++) {
+      const c = curve(q);
+      if (c > limit && c >= curve(q - 1) && c >= curve(q + 1) && ray(from + 1, q - 1) && ray(q + 1, end - 1))
+        if (q - from >= minWidth && end - q >= minWidth) {
+          out.push([from, q]);
+          from = q;
         }
+    }
+    out.push([from, end]);
+    return out;
+  }
+  const analysisKey = s => JSON.stringify([s.traceSpacing, s.traceScale, s.traceGather]);
+  function analyze(s, model) {
+    if (model.structure?.key === analysisKey(s)) return model.structure;
+    const { aspect, origin } = model,
+      gain = 1 / brightLevel(model),
+      lightAt = (x, y) => energy(model.sample(clamp(x, 0, 1), clamp(y, 0, aspect))) * gain,
+      pitch = (Math.min(1, aspect) * s.traceSpacing) / 100,
+      corners = [
+        [0, 0],
+        [1, 0],
+        [0, aspect],
+        [1, aspect],
+      ],
+      rMax = Math.max(...corners.map(([x, y]) => Math.hypot(x - origin[0], y - origin[1]))),
+      inside = origin[0] > 0 && origin[0] < 1 && origin[1] > 0 && origin[1] < aspect,
+      centre = Math.atan2(aspect / 2 - origin[1], 0.5 - origin[0]),
+      rel = corners.map(([x, y]) => wrap(Math.atan2(y - origin[1], x - origin[0]) - centre)),
+      a0 = inside ? (s.rotation * Math.PI) / 180 - Math.PI : centre + Math.min(...rel) - 0.03,
+      span = inside ? 2 * Math.PI : Math.max(...rel) - Math.min(...rel) + 0.06,
+      r0 = pitch,
+      radii = Float64Array.from({ length: RADII }, (_, i) => r0 + ((rMax - r0) * i) / (RADII - 1)),
+      angleOf = j => a0 + (span * (j + 0.5)) / ANGLES;
+    // Light on a polar grid, lightly smoothed across angle (about one pitch of arc).
+    const polar = Array.from(radii, r => {
+      const row = new Float64Array(ANGLES);
+      for (let j = 0; j < ANGLES; j++) {
+        const a = angleOf(j);
+        row[j] = lightAt(origin[0] + Math.cos(a) * r, origin[1] + Math.sin(a) * r);
       }
-      fine /= n;
-      mean /= count;
-      const amplitude = (hi - lo) / Math.max(0.04, hi),
-        level = clamp((value - lo) / Math.max(0.008, hi - lo));
-      const peak = clamp((fine - mean) / Math.max(0.025, mean));
-      const edge = clamp(
-        Math.abs(
-          signal[Math.min(signal.length - 1, i + fineRadius)] - signal[Math.max(0, i - fineRadius)]
-        ) / Math.max(0.04, hi)
-      );
-      const importance = clamp(
-        0.12 * Math.sqrt(value) + 0.65 * peak + 0.7 * edge + 0.25 * amplitude * level
-      );
-      return { fine, mean, lo, hi, amplitude, level, importance };
+      return average(row, Math.min(ANGLES / 8, pitch / ((r * span) / ANGLES)));
+    });
+    // Angular profile: light summed along each direction inside the canvas, far light weighted
+    // by its arc. Directions are averaged over their own visible length, not the clamped edge.
+    const profile = new Float64Array(ANGLES),
+      weight = new Float64Array(ANGLES);
+    radii.forEach((r, i) => {
+      for (let j = 0; j < ANGLES; j++) {
+        const a = angleOf(j),
+          x = origin[0] + Math.cos(a) * r,
+          y = origin[1] + Math.sin(a) * r;
+        if (x < 0 || x > 1 || y < 0 || y > aspect) continue;
+        profile[j] += polar[i][j] * r;
+        weight[j] += r;
+      }
+    });
+    for (let j = 0; j < ANGLES; j++) profile[j] = weight[j] > 0 ? profile[j] / weight[j] : 0;
+    // Structure scale: how much detail counts as a structure.
+    const scale = 0.5 + 3 * clamp(s.traceScale ?? 0.35),
+      bins = Math.max(1, Math.round(((scale * pitch) / (0.5 * rMax)) * (ANGLES / span))),
+      coarse = average(average(profile, bins), bins),
+      fine = average(average(profile, bins * 0.35), bins * 0.35),
+      top = Math.max(...coarse),
+      dark = 0.06 * top,
+      minFeather = Math.max(2, Math.round(((4 * pitch) / (0.5 * rMax)) * (ANGLES / span)));
+    const sectors = [];
+    for (let j = 0, beam = 0; j < ANGLES; ) {
+      while (j < ANGLES && !(coarse[j] > dark)) j++;
+      if (j >= ANGLES) break;
+      const start = j;
+      while (j < ANGLES && coarse[j] > dark) j++;
+      for (const [ba, bb] of splitValleys(coarse, start, j - 1, BEAM_VALLEY)) {
+        const parts = splitShoulders(fine, ba, bb, minFeather);
+        parts.forEach(([fa, fb], n) =>
+          sectors.push({
+            a: fa,
+            b: fb,
+            beam,
+            leftGap: n === 0 ? 1 : FEATHER_GAP,
+            rightGap: n === parts.length - 1 ? 1 : FEATHER_GAP,
+          })
+        );
+        beam++;
+      }
+    }
+    const gather = clamp(s.traceGather ?? 0.4);
+    const bundles = sectors.map(({ a, b, beam, leftGap, rightGap }, id) => {
+      let core = a,
+        peak = 0;
+      for (let q = a; q <= b; q++) if (coarse[q] > coarse[core]) core = q;
+      for (let i = 0; i < RADII; i++) for (let q = a; q <= b; q++) peak = Math.max(peak, polar[i][q]);
+      // Lines gather toward the group's core: cumulative profile inside the sector.
+      const cdf = [0];
+      for (let q = a; q <= b; q++)
+        cdf.push(cdf[cdf.length - 1] + 1 - gather + (gather * fine[q]) / Math.max(1e-9, fine[core]));
+      const left = angleOf(a) - (0.5 * span) / ANGLES,
+        right = angleOf(b) + (0.5 * span) / ANGLES;
+      return { id, beam, left, right, leftGap, rightGap, angle: angleOf(core), peak, cdf, width: rMax * (right - left) };
+    });
+    return (model.structure = {
+      key: analysisKey(s),
+      gain,
+      pitch,
+      rMax,
+      a0,
+      span,
+      radii,
+      profile: coarse,
+      bundles,
+      lightAt,
     });
   }
-
-  // Greedy screen-space thinning retains significant strokes first. A point can
-  // only suppress other trajectories when it has itself survived the selection.
-  // All positions are untouched; the returned margins only gate visible intervals.
-  function densityMargins(s, analysis, diagonal) {
-    const { pitch, step, strokes } = analysis,
-      key = JSON.stringify([s.traceWidth, s.traceProminence]);
-    if (analysis.density?.key === key) return analysis.density.margins;
-    const prominence = s.traceProminence ?? 0.6,
-      suppression = 1;
-    const base = (analysis.widthScale ?? pitch) * (0.12 + 0.55 * s.traceWidth),
-      cell = Math.max(step * 2, base * (1 + suppression * 3)),
-      grid = new Map(),
-      margins = new Map();
-    // Stable lane order cannot swap when two animated brightness values cross.
-    const ordered = [...strokes].sort(
-      (a, b) =>
-        Math.abs(a.lane ?? a.id) - Math.abs(b.lane ?? b.id) ||
-        (a.stream?.id ?? 0) - (b.stream?.id ?? 0) ||
-        a.id - b.id
-    );
-    for (const stroke of ordered) {
-      const values = [];
-      for (const p of stroke.samples) {
-        // No distance-to-source gate: an isolated important stroke may reach
-        // the convergence point. Only actual crowded neighbors remove segments.
-        const need =
-          base * (1 + suppression * (0.5 + 0.75 * (1 - p.importance)) * Math.sqrt(p.value));
-        let margin = 1;
-        const gx = Math.floor(p.x / cell),
-          gy = Math.floor(p.y / cell);
-        if (p.valid && p.value > 0.012 && p.importance >= 0.32 * (1 - prominence)) {
-          for (let x = gx - 1; x <= gx + 1; x++)
-            for (let y = gy - 1; y <= gy + 1; y++)
-              for (const other of grid.get(x + ',' + y) || []) {
-                if (other.id === stroke.id) continue;
-                const ax = p.x - other.x,
-                  ay = p.y - other.y,
-                  along = ax * other.dx + ay * other.dy;
-                if (Math.abs(along) > step * 1.1) continue;
-                const distance = Math.abs(ax * other.dy - ay * other.dx);
-                margin = Math.min(margin, distance / Math.max(need, other.need) - 1);
-              }
-          if (margin >= 0) {
-            const key = gx + ',' + gy;
-            if (!grid.has(key)) grid.set(key, []);
-            grid
-              .get(key)
-              .push({ x: p.x, y: p.y, id: stroke.id, dx: stroke.dx, dy: stroke.dy, need });
-          }
-        }
-        values.push(margin);
-      }
-      margins.set(stroke.id, values);
-    }
-    analysis.density = { key, margins };
-    return margins;
-  }
-
-  // Spatial hysteresis is deterministic at a given source frame. No playback
-  // history is needed, so scrubbing and standalone exports have identical paths.
-  function intervals(s, samples, diagonal, pitch, density = null) {
-    if (samples.length < 3) return [];
-    const threshold = 0.012 + s.traceThreshold * 0.12,
-      influence = s.traceLightInfluence,
-      coherence = s.traceCoherence,
-      gaps = s.traceGaps;
-    const dr = (samples[samples.length - 1].r - samples[0].r) / (samples.length - 1);
-    const characteristic = diagonal * s.traceLength,
-      window = clamp(Math.round((characteristic * 0.35) / dr), 3, 90);
-    const signal = samples.map(p => p.local * (1 - coherence * 0.85) + p.shared * coherence * 0.85);
-    const peak = Math.max(...signal),
-      scores = [],
-      high = [],
-      eligible = [];
-    const prominence = s.traceProminence ?? 1;
-    const scales = measure(signal, Math.max(2, Math.round(window * 0.15)), window);
-    for (let i = 0; i < samples.length; i++) {
-      let envelope = 0;
-      for (let j = Math.max(0, i - window); j <= Math.min(samples.length - 1, i + window); j++)
-        if (samples[j].valid) envelope = Math.max(envelope, signal[j]);
-      const p = samples[i],
-        f = scales[i];
-      // A local baseline, not the brightest ray in the image, sets tonal support.
-      const relative = envelope * (0.02 + 0.12 * gaps) + f.mean * 0.035;
-      const enter = threshold + influence * relative,
-        exit = threshold + influence * relative * 0.72;
-      const importance = clamp(f.importance + (p.importance ?? 0) * 0.35);
-      const significance = Math.max(signal[i], importance * 0.8);
-      const detailMargin = significance - s.traceThreshold * 0.65;
-      let margin = (signal[i] - exit) / Math.max(0.05, envelope);
-      // Repeated contrast valleys reveal internal openings at low detail threshold.
-      // Flat fields and fine fluctuations cannot manufacture gaps.
-      if (f.amplitude > 0.12 && gaps > 0) {
-        const valley = f.level - (0.08 + 0.5 * gaps) + (1 - influence) * 0.8;
-        margin = Math.min(margin, valley);
-      }
-      margin = Math.min(margin, importance - 0.32 * (1 - prominence), detailMargin);
-      eligible.push(
-        detailMargin >= 0 && importance >= 0.32 * (1 - prominence) && (!density || density[i] >= 0)
-      );
-      if (density) margin = Math.min(margin, density[i]);
-      scores.push(p.valid && p.value > threshold ? margin : -1);
-      high.push(
-        p.valid &&
-          p.value > threshold &&
-          signal[i] >= enter - 0.03 * Math.max(0.05, envelope) &&
-          margin >= -0.03
-      );
-    }
-    const active = scores.map(v => v >= -0.03);
-    // Remove tiny isolated notches; retain a deep, resolved opening at high gaps.
-    const minGap = dr * (1.25 + 3 * (1 - gaps)),
-      minLength = Math.max(Math.min(pitch * 3, diagonal * 0.12), diagonal * 0.018);
-    for (let i = 0; i < active.length; ) {
-      if (active[i]) {
-        i++;
-        continue;
-      }
-      const start = i;
-      while (i < active.length && !active[i]) i++;
-      if (start === 0 || i === active.length) continue;
-      const gap = samples.slice(start, i),
-        deep = gap.some(p => p.local < peak * 0.06);
-      if (
-        (i - start) * dr < minGap &&
-        gap.every((p, j) => p.valid && p.value > threshold && eligible[start + j]) &&
-        !(deep && gaps > 0.65)
-      )
-        for (let j = start; j < i; j++) active[j] = true;
-    }
-    const result = [];
-    const crossing = (a, b) => {
-      const t = clamp((scores[a] + 0.03) / (scores[a] - scores[b]));
-      const left = samples[a],
-        right = samples[b],
-        p = { ...left };
-      for (const key of ['x', 'y', 'r', 'value', 'alpha'])
-        p[key] = left[key] + (right[key] - left[key]) * t;
-      p.color = left.color.map((v, k) => v + (right.color[k] - v) * t);
-      return p;
-    };
-    for (let i = 0; i < active.length; ) {
-      if (!active[i]) {
-        i++;
-        continue;
-      }
-      const start = i;
-      let seeded = false;
-      while (i < active.length && active[i]) {
-        seeded ||= high[i];
-        i++;
-      }
-      const end = i - 1;
-      if (!seeded || end - start < 2) continue;
-      const run = samples.slice(start, end + 1);
-      // Subsample boundary interpolation avoids whole-sample jumps in animation.
-      if (start > 0 && samples[start - 1].valid && samples[start - 1].value > threshold)
-        run.unshift(crossing(start - 1, start));
-      if (i < samples.length && samples[i].valid && samples[i].value > threshold)
-        run.push(crossing(end, i));
-      const length = run[run.length - 1].r - run[0].r;
-      if (length >= minLength) {
-        run.opacity =
-          smooth((Math.max(...scores.slice(start, end + 1)) + 0.03) / 0.08) *
-          smooth((length - minLength) / (dr * 2));
-        if (run.opacity > 0) result.push(run);
-      }
-    }
-    return result;
+  // Angle of line f (0..1 across the group), following the group's cumulative profile.
+  function lineAngle(b, f) {
+    const total = b.cdf[b.cdf.length - 1];
+    let q = 0;
+    while (q < b.cdf.length - 2 && b.cdf[q + 1] < f * total) q++;
+    const part = clamp((f * total - b.cdf[q]) / Math.max(1e-12, b.cdf[q + 1] - b.cdf[q]));
+    return b.left + ((q + part) / (b.cdf.length - 1)) * (b.right - b.left);
   }
   function geometry(s, model, palette) {
     s = { ...s, ...fixed };
-    const { diagonal } = model,
-      analysis = analyze(s, model),
-      { widthScale, strokes } = analysis,
-      density = densityMargins(s, analysis, diagonal),
-      threshold = 0.012 + s.traceThreshold * 0.12,
+    const { aspect, diagonal, origin } = model,
+      structure = analyze(s, model),
+      { pitch, rMax, radii, bundles, a0, span } = structure,
+      threshold = 0.08 + 0.6 * s.traceThreshold,
+      // Pauses sit on light contours: `bands` per halving of the light, each `gap` long.
+      bands = 1.1 / s.traceLength,
+      gap = s.traceCharacter * 0.05 * diagonal,
+      variation = s.traceWidthVariation ?? 0,
+      separation = 2 * clamp(s.traceSeparation ?? 0.6),
+      silhouette = clamp(s.traceSilhouette ?? 0.6),
+      maxHalf = widthUnit(aspect) * s.traceWidth * 0.5,
+      minLength = Math.max(maxHalf * 6, diagonal * 0.02),
+      bodyRadius = Math.max(1, Math.round((diagonal * 0.02) / (radii[1] - radii[0]))),
+      margin = 0.03,
       paths = [];
-    for (const { id, stream, dx, dy, samples } of strokes) {
-      let run = [];
-      const close = () => {
-        if (run.length < 3) {
-          run = [];
-          return;
+    for (const b of bundles) {
+      if (b.width < pitch * 1.5) continue;
+      const levels = Math.max(1, Math.ceil(Math.log2(b.width / pitch)) + 1),
+        count = 2 ** levels,
+        // Group rhythm: one contour offset per beam (from its direction), feathers vary slightly.
+        offset =
+          1.4 * valueNoise(((b.angle - a0) / span) * 7 + 3.1) +
+          0.35 * valueNoise(((b.angle - a0) / span) * 40 + 11.3);
+      for (let m = 1; m < count; m++) {
+        const f = m / count,
+          level = ctz(m),
+          edge = Math.abs(2 * f - 1),
+          a = lineAngle(b, f),
+          cos = Math.cos(a),
+          sin = Math.sin(a),
+          start = 1 + 0.6 * hash(m, 3),
+          stagger = 0.12 * (hash(m, 5) - 0.5),
+          t = threshold * (0.75 + 0.5 * hash(m, 6)),
+          points = [];
+        let on = false;
+        for (let i = 0; i < RADII; i++) {
+          const r = radii[i],
+            left = (separation * b.leftGap * pitch) / r,
+            right = (separation * b.rightGap * pitch) / r,
+            usable = Math.max(0, b.right - b.left - left - right),
+            spacing = (r * usable) / count,
+            need = spacingAt(pitch, rMax, r),
+            // Line m exists where lines of its level are far enough apart; starts are staggered.
+            ratio = (spacing * 2 ** level) / (need * start);
+          on = on ? ratio >= 0.85 : ratio >= 1;
+          const x = origin[0] + cos * r,
+            y = origin[1] + sin * r,
+            visible = x > -margin && x < 1 + margin && y > -margin && y < aspect + margin,
+            p = model.sample(clamp(x, 0, 1), clamp(y, 0, aspect));
+          points.push({
+            x,
+            y,
+            drawn: on && visible && a > b.left + left && a < b.right - right,
+            light: energy(p) * structure.gain,
+            spacing,
+            need,
+            color: p.slice(0, 3),
+            alpha: p[3],
+          });
         }
-        const first = run[0],
-          last = run[run.length - 1],
-          length = last.r - first.r;
-        if (length < Math.max(Math.min(widthScale * 3, diagonal * 0.12), diagonal * 0.018)) {
-          run = [];
-          return;
-        }
-        const mean = [0, 0, 0];
-        let sum = 0;
-        for (const p of run) {
-          const color = composite(p.color, p.alpha, palette.bg);
-          for (let c = 0; c < 3; c++) mean[c] += color[c] * p.value;
-          sum += p.value;
-        }
-        const target = lab(mean.map(v => v / sum));
-        let colorIndex = 0,
-          best = Infinity;
-        palette.reference.forEach((c, i) => {
-          const d = c.reduce((v, x, k) => v + (x - target[k]) ** 2, 0);
-          if (d < best) {
-            best = d;
-            colorIndex = i;
-          }
+        if (!points.some(p => p.drawn)) continue;
+        let u = 0;
+        points.forEach((p, n) => {
+          if (n) u += Math.hypot(p.x - points[n - 1].x, p.y - points[n - 1].y);
+          p.u = u;
         });
-        const left = [],
-          right = [];
-        const halfWidth = p =>
-          widthScale *
-          s.traceWidth *
-          0.5 *
-          Math.sqrt(clamp((p.value - threshold) / (1 - threshold)));
-        for (let i = 0; i < run.length; i++) {
-          if (i !== 0 && i !== run.length - 1 && i % 3) continue;
-          const p = run[i],
-            half = halfWidth(p);
-          left.push([p.r - first.r, half]);
-          right.push([p.r - first.r, -half]);
-        }
-        // Clip the full-width strip with two oblique planes. No endpoint taper:
-        // each cut connects opposite edges, retaining two distinct end corners.
-        let polygon = left.concat(right.reverse());
-        const maxHalf = Math.max(...run.map(halfWidth));
-        const slope = Math.min(s.traceTaper * 2.5, (length * 0.18) / Math.max(2 * maxHalf, 1e-9));
-        const clip = distance => {
-          const output = [];
-          for (let i = 0; i < polygon.length; i++) {
-            const a = polygon[i],
-              b = polygon[(i + 1) % polygon.length],
-              da = distance(a),
-              db = distance(b);
-            if (da >= 0) output.push(a);
-            if (da >= 0 !== db >= 0) {
-              const t = da / (da - db);
-              output.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-            }
-          }
-          polygon = output;
-        };
-        clip(([u, v]) => u - slope * v - slope * maxHalf);
-        clip(([u, v]) => length - slope * maxHalf - u + slope * v);
-        const points = polygon.map(([u, v]) => [
-          first.x + dx * u - dy * v,
-          first.y + dy * u + dx * v,
-        ]);
-        paths.push({
-          stream: stream.id,
-          opacity: run.opacity ?? 1,
-          fill: palette.fills[colorIndex],
-          points,
+        const light = points.map(p => p.light),
+          soft = average(light, 1),
+          body = average(light, bodyRadius),
+          contour = Array.from(soft, v => bands * Math.log2(Math.max(v, 1e-3)) + offset + stagger);
+        points.forEach((p, n) => {
+          const v = Math.min(1, soft[n]),
+            own = Math.min(1, body[n] / b.peak),
+            before = Math.max(0, n - 1),
+            after = Math.min(points.length - 1, n + 1),
+            slope =
+              Math.abs(contour[after] - contour[before]) /
+              Math.max(1e-9, points[after].u - points[before].u),
+            // Half a pause in contour units: a fixed length where the light changes, vanishing
+            // smoothly where it is flat, so pauses open and close continuously in animation.
+            half = Math.min(0.35, 0.5 * gap * slope),
+            band = half > 1e-6 ? Math.abs(((((contour[n] + 0.5) % 1) + 1) % 1) - 0.5) - half : 1,
+            // Silhouette: edge lines need more of the group's own light to be drawn.
+            outline = own - silhouette * edge * edge,
+            // Volume: thickness from the light relative to the group's core and in absolute terms.
+            tone = Math.min(1, 0.5 * Math.min(1, body[n]) + 0.5 * own);
+          p.v = v;
+          p.margin = p.drawn ? Math.min(v - t, band, outline) : -1;
+          p.half = Math.min(
+            maxHalf * (1 - variation + variation * (0.1 + 0.9 * tone ** (0.8 + 1.4 * variation))),
+            // Never wider than the room to the nearest drawn neighbour allows.
+            0.42 * p.spacing * 2 ** Math.max(0, Math.ceil(Math.log2(p.need / Math.max(1e-9, p.spacing))))
+          );
         });
-        run = [];
-      };
-      for (const visible of intervals(s, samples, diagonal, widthScale, density.get(id))) {
-        run = visible;
-        close();
+        for (let n = 0; n < points.length; ) {
+          if (!(points[n].margin > 0)) {
+            n++;
+            continue;
+          }
+          const first = n;
+          while (n < points.length && points[n].margin > 0) n++;
+          const run = points.slice(first, n),
+            cross = (a, c) => {
+              const g = a.margin / (a.margin - c.margin);
+              return {
+                ...c,
+                u: a.u + (c.u - a.u) * g,
+                x: a.x + (c.x - a.x) * g,
+                y: a.y + (c.y - a.y) * g,
+                half: a.half + (c.half - a.half) * g,
+              };
+            };
+          if (first > 0) run.unshift(cross(points[first - 1], points[first]));
+          if (n < points.length) run.push(cross(points[n], points[n - 1]));
+          const path = stroke(run, maxHalf, minLength, s, palette, b.id * 4096 + m);
+          if (path) paths.push(Object.assign(path, { bundle: b.id, edge }));
+        }
       }
     }
     return paths;
+  }
+  // One stroke along a (possibly curved) centre line. Width follows `half` inside and is held
+  // near both ends (no taper). Both ends are cut across the full width at the original nib
+  // slope: the left edge starts and ends 2·slope·half later than the right edge, so the two
+  // cuts are parallel straight segments.
+  function stroke(run, maxHalf, minLength, s, palette, lane) {
+    const u0 = run[0].u,
+      length = run[run.length - 1].u - u0;
+    if (length < minLength || run.length < 2) return null;
+    const us = run.map(p => p.u - u0),
+      hold = Math.min(length / 2, Math.max(maxHalf * 6, length * 0.15)),
+      interpolate = (u, get) => {
+        let j = 1;
+        while (j < run.length - 1 && us[j] < u) j++;
+        const f = clamp((u - us[j - 1]) / Math.max(1e-12, us[j] - us[j - 1]));
+        return get(j - 1) + (get(j) - get(j - 1)) * f;
+      },
+      halfAt = u => interpolate(u, j => run[j].half),
+      startHalf = halfAt(hold),
+      endHalf = halfAt(length - hold),
+      widthAt = u => (u < hold ? startHalf : u > length - hold ? endHalf : halfAt(u)),
+      widest = Math.max(startHalf, endHalf, ...run.map(p => p.half)),
+      slope = Math.min(s.traceTaper * 2.5, (length * 0.18) / Math.max(2 * widest, 1e-9)),
+      // Unit tangent from neighbouring points; normal points to the left.
+      frame = u => {
+        const x = interpolate(u, j => run[j].x),
+          y = interpolate(u, j => run[j].y),
+          e = Math.min(length * 0.01, maxHalf),
+          a = Math.max(0, u - e),
+          b = Math.min(length, u + e),
+          dx = interpolate(b, j => run[j].x) - interpolate(a, j => run[j].x),
+          dy = interpolate(b, j => run[j].y) - interpolate(a, j => run[j].y),
+          n = Math.hypot(dx, dy) || 1;
+        return { x, y, nx: -dy / n, ny: dx / n };
+      },
+      side = (from, to, sign) => {
+        const stations = [from, ...us.filter((u, j) => u > from && u < to && j % 2 === 0), to];
+        return stations.map(u => {
+          const f = frame(u),
+            h = widthAt(u) * sign;
+          return [f.x + f.nx * h, f.y + f.ny * h];
+        });
+      },
+      left = side(2 * slope * startHalf, length, 1),
+      right = side(0, length - 2 * slope * endHalf, -1).reverse(),
+      points = left.concat(right);
+    // Flat colour: light-weighted mean of the composited source colour, matched to the palette.
+    const mean = [0, 0, 0];
+    let sum = 0;
+    for (const p of run) {
+      const color = composite(p.color, p.alpha, palette.bg),
+        weight = Math.max(1e-4, p.v);
+      for (let c = 0; c < 3; c++) mean[c] += color[c] * weight;
+      sum += weight;
+    }
+    const target = lab(mean.map(v => v / sum));
+    let colorIndex = 0,
+      best = Infinity;
+    palette.reference.forEach((c, i) => {
+      const d = c.reduce((v, x, k) => v + (x - target[k]) ** 2, 0);
+      if (d < best) {
+        best = d;
+        colorIndex = i;
+      }
+    });
+    return {
+      lane,
+      // Short strokes fade in as they grow, so a new stroke never pops in.
+      opacity: smooth((length - minLength) / (minLength * 0.4)),
+      fill: palette.fills[colorIndex],
+      width: 2 * widest,
+      points,
+    };
   }
   function draw(canvas, s, paths, w, h, transparent) {
     if (canvas.width !== w) canvas.width = w;
@@ -732,10 +678,9 @@
     reconstruct,
     makePalette,
     analyze,
-    measure,
-    densityMargins,
-    intervals,
+    lineAngle,
     geometry,
+    stroke,
     draw,
     svg,
   };
