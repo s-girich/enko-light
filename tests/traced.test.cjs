@@ -101,11 +101,40 @@ test('strokes in a group are straight rays from the source',()=>{
 });
 test('animated frames share one structure measured over the loop',()=>{
  const refs=[three(),beams([[1.02,.1,1],[1.5,.08,.8],[1.98,.12,.6]])],s={...tallSettings},palette=T.makePalette(s,F.palette(s));
- const a={...three(),references:refs},b={...beams([[1.05,.1,1],[1.5,.08,.7],[1.95,.12,.6]]),references:refs};
+ const a={...refs[0],references:refs,phase:0},b={...refs[1],references:refs,phase:.5};
  T.geometry(s,a,palette);T.geometry(s,b,palette);
  assert.equal(T.analyze(s,a),T.analyze(s,b));assert.equal(T.analyze(s,a).bundles.length,3);
  // Same structure, different light: strokes still follow each frame's own light.
  assert.notDeepEqual(T.geometry(s,a,palette).map(p=>p.width),T.geometry(s,b,palette).map(p=>p.width));
+});
+test('animated gaps stay ordered through the loop, including seeks and the wrap',()=>{
+ const refs=Array.from({length:8},(_,i)=>beams([[1+.04*Math.sin(i*Math.PI/4),.1,1],[1.5,.08,.8],[2,.12,.6]]));
+ const palette=T.makePalette(tallSettings,F.palette(tallSettings));
+ const frame=phase=>T.geometry(tallSettings,{...refs[0],references:refs,phase},palette);
+ const first=frame(0);
+ assert.ok(first.length>10);
+ let prev=first,travel=0;
+ for(let i=1;i<=240;i++){
+  const next=frame(i/240);
+  assert.equal(next.length,first.length);
+  next.forEach((p,j)=>{
+   const prior=prev[j];
+   assert.equal(p.lane,prior.lane);
+   assert.equal(p.points.length,prior.points.length);
+   assert.match(p.fill,/^#[0-9a-f]{6}$/);
+   assert.ok(p.opacity>=0 && p.opacity<=1);
+   p.points.forEach(([x,y],k)=>{
+    const [a,b]=prior.points[k];
+    travel=Math.max(travel,1080*Math.hypot(x-a,y-b));
+   });
+  });
+  prev=next;
+ }
+ assert.ok(travel>0 && travel<1.5,travel);
+ assert.deepEqual(prev,first);
+ const middle=frame(.42);
+ frame(.93);
+ assert.deepEqual(frame(.42),middle);
 });
 test('analysis is reused when only drawing controls change',()=>{
  const model=three(),s={...tallSettings},palette=T.makePalette(s,F.palette(s));T.geometry(s,model,palette);const first=model.structure;

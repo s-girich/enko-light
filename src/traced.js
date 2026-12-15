@@ -456,11 +456,71 @@
     const part = clamp((f * total - b.cdf[q]) / Math.max(1e-12, b.cdf[q + 1] - b.cdf[q]));
     return b.left + ((q + part) / (b.cdf.length - 1)) * (b.right - b.left);
   }
+  // Shape-preserving periodic Hermite interpolation. The tangent vanishes at a
+  // turning point, so the curve never reverses between two light samples.
+  function periodic(values, phase) {
+    const n = values.length, u = (phase - Math.floor(phase)) * n;
+    const i = Math.floor(u), t = u - i;
+    const a = values[(i + n - 1) % n], b = values[i], c = values[(i + 1) % n],
+      d = values[(i + 2) % n];
+    const tangent = (x, y) => x * y > 0 ? (2 * x * y) / (x + y) : 0;
+    return b + (c - b) * smooth(t) +
+      t * (1 - t) * ((1 - t) * tangent(b - a, c - b) - t * tangent(c - b, d - c));
+  }
+
+  // Measure each fixed segment over the loop. Its endpoints may contract around
+  // the same centre but never cross a gap or change neighbours.
+  function motionTrack(path, run, references, palette, threshold, variation) {
+    const first = run[0], last = run[run.length - 1],
+      cx = (first.x + last.x) / 2, cy = (first.y + last.y) / 2,
+      length = last.u - first.u,
+      dx = (last.x - first.x) / length, dy = (last.y - first.y) / length;
+    const levels = [], colors = [[], [], []];
+    for (const ref of references) {
+      const gain = 1 / brightLevel(ref);
+      const samples = run.map(({ x, y }) => {
+        const color = ref.sample(clamp(x), clamp(y, 0, ref.aspect));
+        return { color, alpha: color[3], v: Math.min(1, energy(color) * gain) };
+      });
+      levels.push(samples.reduce((sum, p) => sum + p.v, 0) / samples.length);
+      hexRgb(strokeColor(samples, palette)).forEach((v, i) => colors[i].push(v));
+    }
+    const peak = Math.max(...levels, 1e-6);
+    return phase => {
+      const light = periodic(levels, phase),
+        dim = 1 - light / peak,
+        width = 1 - 0.32 * variation * dim,
+        // Limit travel even on very long strokes.
+        extent = 1 - Math.min(0.18, 0.035 / length) * dim;
+      return {
+        ...path,
+        fill: rgbHex(colors.map(channel => periodic(channel, phase))),
+        opacity: path.opacity * smooth(light / threshold),
+        width: path.width * width,
+        points: path.points.map(([x, y]) => {
+          const along = ((x - cx) * dx + (y - cy) * dy) * (extent - width);
+          return [cx + (x - cx) * width + dx * along, cy + (y - cy) * width + dy * along];
+        }),
+      };
+    };
+  }
+
   function geometry(s, model, palette) {
+    if (!model.references?.length) return layout(s, model, palette);
+    const refs = model.references;
+    const key = JSON.stringify(specs.filter(([k]) => !paintKeys.includes(k)).map(([k]) => s[k]));
+    if (refs.animation?.key !== key || refs.animation.palette !== palette) {
+      refs.animation = { key, palette, tracks: layout(s, model, palette) };
+    }
+    return refs.animation.tracks.map(at => at(model.phase ?? 0));
+  }
+
+  function layout(s, model, palette) {
     s = { ...s, ...fixed };
     const { aspect, diagonal, origin } = model,
       structure = analyze(s, model),
-      gain = 1 / brightLevel(model),
+      animated = !!model.references?.length,
+      gain = animated ? 1 : 1 / brightLevel(model),
       { pitch, rMax, radii, bundles, a0, span } = structure,
       threshold = 0.08 + 0.6 * s.traceThreshold,
       // Strokes are segments from the start: every line repeats a cycle of `period`, bent by the
@@ -510,17 +570,17 @@
           const x = origin[0] + cos * r,
             y = origin[1] + sin * r,
             visible = x > -margin && x < 1 + margin && y > -margin && y < aspect + margin,
-            p = model.sample(clamp(x, 0, 1), clamp(y, 0, aspect));
+            p = animated ? null : model.sample(clamp(x, 0, 1), clamp(y, 0, aspect));
           points.push({
             x,
             y,
             drawn: on && visible && a > b.left + left && a < b.right - right,
             r,
-            light: energy(p) * gain,
+            light: animated ? structure.lightAt(x, y) : energy(p) * gain,
             spacing,
             need,
-            color: p.slice(0, 3),
-            alpha: p[3],
+            color: p?.slice(0, 3),
+            alpha: p?.[3],
           });
         }
         if (!points.some(p => p.drawn)) continue;
@@ -611,7 +671,9 @@
         // rises, so flat light crossing the threshold never switches a whole stroke on at once.
         const depth = Math.max(...run.map(q => q.depth ?? 0));
         path.opacity *= smooth(depth / LIGHT_FADE);
-        if (path.opacity > 0.002) paths.push(Object.assign(path, { bundle: b.id, edge }));
+        if (path.opacity <= 0.002) continue;
+        Object.assign(path, { bundle: b.id, edge });
+        paths.push(animated ? motionTrack(path, run, model.references, palette, t, variation) : path);
       }
     }
     return paths;
@@ -663,6 +725,16 @@
       left = side(2 * slope * widthAt(0), length, 1),
       right = side(0, length - 2 * slope * widthAt(length), -1).reverse(),
       points = left.concat(right);
+    return {
+      lane,
+      // Short strokes fade in as they grow, so a new stroke never pops in.
+      opacity: smooth((length - minLength) / (minLength * 0.4)),
+      fill: run[0].color ? strokeColor(run, palette) : null,
+      width: 2 * widest,
+      points,
+    };
+  }
+  function strokeColor(run, palette) {
     // Flat colour: light-weighted mean of the composited source colour, matched to the palette.
     const mean = [0, 0, 0];
     let sum = 0;
@@ -688,14 +760,7 @@
         blend > 0.001
           ? rgbHex(hexRgb(palette.fills[first]).map((v, c) => v + (hexRgb(palette.fills[second])[c] - v) * blend))
           : palette.fills[first];
-    return {
-      lane,
-      // Short strokes fade in as they grow, so a new stroke never pops in.
-      opacity: smooth((length - minLength) / (minLength * 0.4)),
-      fill,
-      width: 2 * widest,
-      points,
-    };
+    return fill;
   }
   // Drawing-only settings: they change how strokes are painted, never their geometry.
   const paintKeys = ['traceOpacity'];

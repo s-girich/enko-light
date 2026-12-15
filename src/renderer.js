@@ -179,7 +179,7 @@ void main(){
           return TracedRays.reconstruct(s, { width: aw, height: ah, data }, F.motion(s, t));
         };
         // Animated light: the beam structure is measured once on 8 frames spread over the loop,
-        // so beams and their lines stay put; each frame only re-reads the light itself.
+        // the same samples drive continuous, seekable stroke animation.
         if (s.motionIntensity && structureKey !== this.traceStructureKey) {
           const cycle = F.cycle(s);
           this.traceReferences = Array.from({ length: 8 }, (_, j) => capture((cycle * j) / 8));
@@ -187,8 +187,9 @@ void main(){
           this.traceSourceKey = null;
         }
         if (sourceKey !== this.traceSourceKey) {
-          this.traceModel = capture(time);
-          if (s.motionIntensity) this.traceModel.references = this.traceReferences;
+          this.traceModel = s.motionIntensity
+            ? { ...this.traceReferences[0], references: this.traceReferences, phase: F.loop(s, time).phase / (2 * Math.PI) }
+            : capture(time);
           this.traceSourceKey = sourceKey;
           this.traceGeometryKey = null;
         }

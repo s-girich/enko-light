@@ -31,6 +31,24 @@ const modes = ['light', 'grid', 'traced', 'combo'];
     await page.evaluate(() => LightStudio.renderAt(0));
     await page.screenshot({ path: path.join(out, mode + '.png') });
   }
+  await page.evaluate(() => {
+    const studio = window.LightStudio;
+    const cycle = LightField.cycle(studio.state);
+    function frame(t) {
+      studio.renderAt(t);
+      const paths = studio.renderer.tracePaths;
+      if (!paths.length || paths.some(p => !Number.isFinite(p.width + p.opacity)))
+        throw new Error('Empty or invalid animated strokes');
+      return JSON.stringify(paths);
+    }
+    const combo = frame(0);
+    studio.setState({ ...studio.state, mode: 'traced', animate: false });
+    if (frame(0) !== combo || frame(cycle) !== combo) throw new Error('Stroke loop mismatch');
+    const middle = frame(cycle * 0.37);
+    if (middle === combo) throw new Error('Frozen stroke animation');
+    frame(cycle * 0.91);
+    if (frame(cycle * 0.37) !== middle) throw new Error('Non-deterministic seek');
+  });
   console.log(
     await page.evaluate(() => ({
       status: document.getElementById('status').textContent,
