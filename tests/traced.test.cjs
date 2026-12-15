@@ -208,3 +208,34 @@ test('fixed nib settings and character migration survive preset round trips',()=
  const changed=F.clean({...old,traceLegacy:false,traceCharacter:1});assert.equal(changed.traceGaps,.65);assert.ok(changed.traceCoherence>old.traceCoherence);
  const shown=T.visibleSpecs.map(s=>s[0]);for(const key of ['traceFlow','traceTaper','traceSourceSuppression','traceLightInfluence','traceCoherence','traceGaps','traceProminence'])assert.ok(!shown.includes(key));assert.ok(shown.includes('traceCharacter'));for(const key of ['traceScale','traceSeparation','traceGather','traceSilhouette'])assert.ok(shown.includes(key));
 });
+test('strokes fade out independently and return at a different length even under steady light',()=>{
+ const s={...tallSettings,motionIntensity:.85},palette=T.makePalette(s,F.palette(s));
+ const references=[three(),three()],frame=phase=>T.geometry(s,{...references[0],references,phase},palette);
+ const first=frame(0);
+ const span=p=>{
+  const radii=p.points.map(([x,y])=>Math.hypot(x-top[0],y-top[1]));
+  return Math.max(...radii)-Math.min(...radii);
+ };
+ const stats=first.map(()=>({min:Infinity,max:0,hidden:false}));
+ let previous=first;
+ for(let i=1;i<=240;i++){
+  const paths=frame(i/240);
+  assert.ok(paths.some(p=>p.opacity>.75));
+  assert.ok(paths.some(p=>p.opacity<.25));
+  paths.forEach((p,j)=>{
+   const a=stats[j],prior=previous[j];
+   assert.ok(Math.abs(p.opacity-prior.opacity)<.13);
+   if(p.opacity===0)a.hidden=true;
+   if(p.opacity>.75){a.min=Math.min(a.min,span(p));a.max=Math.max(a.max,span(p));}
+   if(Math.max(p.opacity,prior.opacity)>.01)
+    assert.ok(Math.abs(span(prior)-span(p))<.01*span(prior),JSON.stringify([i,j,p.opacity,prior.opacity,span(p),span(prior)]));
+  });
+  previous=paths;
+ }
+ assert.deepEqual(previous,first);
+ assert.ok(stats.every(a=>a.hidden));
+ assert.ok(stats.filter(a=>a.min<.75*a.max).length>stats.length*.6);
+ const seek=frame(.31);
+ frame(.79);
+ assert.deepEqual(frame(.31),seek);
+});

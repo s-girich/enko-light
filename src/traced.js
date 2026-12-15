@@ -468,9 +468,35 @@
       t * (1 - t) * ((1 - t) * tangent(b - a, c - b) - t * tangent(c - b, d - c));
   }
 
-  // Measure each fixed segment over the loop. Its endpoints may contract around
-  // the same centre but never cross a gap or change neighbours.
-  function motionTrack(path, run, references, palette, threshold, variation) {
+  // Stagger the fades along each ray. Even counts let long and short strokes
+  // alternate across the loop seam. Change size only inside the dark interval.
+  function lifecycle(s, lane, radius) {
+    const id = lane ^ s.seed,
+      slot = Math.round(radius * 10000),
+      count = hash(id, slot) < 0.6 ? 2 : 4,
+      offset = hash(id, 113) * 2 - radius * 1.65 + 0.25 * hash(id, slot + 1),
+      amount = clamp(s.motionIntensity ?? 0),
+      fade = smooth(amount / 0.65),
+      resize = smooth((amount - 0.65) / 0.2),
+      short = 0.38 + 0.26 * hash(id, slot + 2);
+    return phase => {
+      const time = count * (phase - Math.floor(phase)) + offset,
+        index = Math.floor(time),
+        age = time - index,
+        opacity = smooth((Math.min(age, 1 - age) - 0.045) / 0.21),
+        compact = index & 1,
+        // At low amplitudes the stroke stays visible, so keep its size continuous.
+        size = 1 - resize * amount * (compact ? short : 0.14 * (1 - smooth(age)));
+      return {
+        opacity: 1 - fade * (1 - opacity),
+        size,
+        // Move away from the source within the space freed by shortening.
+        shift: (1 - size) * 0.72 * (smooth(age) - 0.5) * fade,
+      };
+    };
+  }
+
+  function motionTrack(path, run, references, palette, threshold, s) {
     const first = run[0], last = run[run.length - 1],
       cx = (first.x + last.x) / 2, cy = (first.y + last.y) / 2,
       length = last.u - first.u,
@@ -485,20 +511,23 @@
       levels.push(samples.reduce((sum, p) => sum + p.v, 0) / samples.length);
       hexRgb(strokeColor(samples, palette)).forEach((v, i) => colors[i].push(v));
     }
-    const peak = Math.max(...levels, 1e-6);
+    const variation = s.traceWidthVariation ?? 0,
+      peak = Math.max(...levels, 1e-6),
+      life = lifecycle(s, path.lane, (first.r + last.r) / 2);
     return phase => {
-      const light = periodic(levels, phase),
+      const { opacity, size, shift } = life(phase),
+        light = periodic(levels, phase),
         dim = 1 - light / peak,
-        width = 1 - 0.32 * variation * dim,
-        // Limit travel even on very long strokes.
-        extent = 1 - Math.min(0.18, 0.035 / length) * dim;
+        width = (1 - 0.32 * variation * dim) *
+          (1 - 0.65 * variation * (1 - size)),
+        extent = size * (1 - Math.min(0.18, 0.035 / length) * dim);
       return {
         ...path,
         fill: rgbHex(colors.map(channel => periodic(channel, phase))),
-        opacity: path.opacity * smooth(light / threshold),
+        opacity: path.opacity * smooth(light / threshold) * opacity,
         width: path.width * width,
         points: path.points.map(([x, y]) => {
-          const along = ((x - cx) * dx + (y - cy) * dy) * (extent - width);
+          const along = ((x - cx) * dx + (y - cy) * dy) * (extent - width) + length * shift;
           return [cx + (x - cx) * width + dx * along, cy + (y - cy) * width + dy * along];
         }),
       };
@@ -508,7 +537,8 @@
   function geometry(s, model, palette) {
     if (!model.references?.length) return layout(s, model, palette);
     const refs = model.references;
-    const key = JSON.stringify(specs.filter(([k]) => !paintKeys.includes(k)).map(([k]) => s[k]));
+    const key = JSON.stringify([s.seed, s.motionIntensity,
+      ...specs.filter(([k]) => !paintKeys.includes(k)).map(([k]) => s[k])]);
     if (refs.animation?.key !== key || refs.animation.palette !== palette) {
       refs.animation = { key, palette, tracks: layout(s, model, palette) };
     }
@@ -673,7 +703,7 @@
         path.opacity *= smooth(depth / LIGHT_FADE);
         if (path.opacity <= 0.002) continue;
         Object.assign(path, { bundle: b.id, edge });
-        paths.push(animated ? motionTrack(path, run, model.references, palette, t, variation) : path);
+        paths.push(animated ? motionTrack(path, run, model.references, palette, t, s) : path);
       }
     }
     return paths;
