@@ -154,19 +154,7 @@
         });
     });
     for (const ray of hypotheses) {
-      let angle = (s.rotation * Math.PI) / 180 + ray.angle;
-      // Invert the angular drift applied by the existing spectral shader.
-      for (let j = 0; j < 3; j++) {
-        const a = angle - (s.rotation * Math.PI) / 180;
-        angle =
-          (s.rotation * Math.PI) / 180 +
-          ray.angle +
-          s.movement *
-            motion.master *
-            0.018 *
-            (Math.sin(motion.clock.phase + a * 7) +
-              0.4 * Math.sin(motion.clock.phase * 2 - a * 11));
-      }
+      const angle = (s.rotation * Math.PI) / 180 + ray.angle;
       const extent = Math.min(1.2, Math.max(0.025, ray.width * 2.8)),
         profile = [];
       for (let k = 0; k <= 64; k++) {

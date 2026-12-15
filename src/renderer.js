@@ -5,9 +5,9 @@
 out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4(p*2.-1.,0,1);}`;
   const frag = `#version 300 es
 precision highp float;
-in vec2 uv;out vec4 outColor;uniform sampler2D field;uniform vec3 palette[5];uniform vec3 background;uniform vec2 origin;uniform float aspect,rotation,phase,movement,flicker,colorMotion,richness,blending,contrast,core,transparent;
-uniform vec4 rayGeometry[24]; // source angle/width, target angle/width
-uniform float rayWeights[24];
+in vec2 uv;out vec4 outColor;uniform sampler2D field;uniform vec3 palette[5];uniform vec3 background;uniform vec2 origin;uniform float aspect,rotation,phase,flicker,colorMotion,richness,blending,contrast,core,transparent;
+uniform vec4 rayGeometry[48]; // source angle/width, target angle/width
+uniform float rayWeights[48];
 uniform int raySlots;
 uniform float shapeMix,profilePower;
 vec2 sourceUV(vec2 p){p.x/=aspect;return vec2(p.x+origin.x,1.-(p.y+origin.y));}
@@ -16,7 +16,7 @@ vec3 movingField(vec2 d){
  if(shapeMix<.00001)return original;
  float radius=length(d),angle=atan(d.y,d.x)-rotation;
  vec3 light=vec3(0.);float coverage=0.;
- for(int i=0;i<24;i++){
+ for(int i=0;i<48;i++){
   if(i>=raySlots)break;
   vec4 ray=rayGeometry[i];
   float delta=atan(sin(angle-ray.z),cos(angle-ray.z));
@@ -36,8 +36,7 @@ vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.040
 vec3 srgb(vec3 c){return mix(c*12.92,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,step(vec3(.0031308),c));}
 void main(){
  vec2 top=vec2(uv.x,1.-uv.y),d=top-origin;d.x*=aspect;float a=atan(d.y,d.x)-rotation;
- float drift=movement*.018*(sin(phase+a*7.)+.4*sin(phase*2.-a*11.));float c=cos(drift),s=sin(drift);vec2 q=mat2(c,s,-s,c)*d;
- float v=dot(movingField(q),vec3(.2126,.7152,.0722));
+ float v=dot(movingField(d),vec3(.2126,.7152,.0722));
  float energy=-log(max(.003,1.-v))/1.6;energy*=1.+flicker*.12*sin(phase*3.+a*9.);
  float spectrum=.5+.5*sin(a*10.+.7+colorMotion*.5*sin(phase));
  float level=clamp(pow(max(0.,energy),contrast)*(.85+richness*.6*spectrum),0.,1.4);
@@ -322,8 +321,8 @@ void main(){
       gl.uniform3fv(this.u('palette[0]'), palette.flat());
       gl.uniform3fv(this.u('background'), F.rgb(s.background));
       gl.uniform2f(this.u('origin'), s.originX / 100, s.originY / 100);
-      const rayData = this.rayData ?? (this.rayData = new Float32Array(24 * 4)),
-        weights = this.rayWeights ?? (this.rayWeights = new Float32Array(24));
+      const rayData = this.rayData ?? (this.rayData = new Float32Array(48 * 4)),
+        weights = this.rayWeights ?? (this.rayWeights = new Float32Array(48));
       rayData.fill(0);
       weights.fill(0);
       motion.descriptors.forEach((ray, i) => {
@@ -339,7 +338,6 @@ void main(){
         aspect: w / h,
         rotation: (s.rotation * Math.PI) / 180,
         phase: clock.phase,
-        movement: s.movement * motion.master,
         flicker: s.flicker * motion.master,
         colorMotion: s.colorMotion * motion.master,
         richness: s.richness,
