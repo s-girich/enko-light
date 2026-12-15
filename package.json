@@ -4,6 +4,7 @@
   "description": "Offline HTML light generator. No runtime dependencies; scripts are for maintainers only.",
   "engines": { "node": ">=24" },
   "scripts": {
+    "sync": "node scripts/sync.cjs",
     "test": "node --test tests/*.test.cjs",
     "smoke": "node tests/browser.cjs",
     "bundle-engine": "node scripts/bundle-engine.cjs"
