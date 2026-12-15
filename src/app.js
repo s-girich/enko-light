@@ -77,7 +77,7 @@
   }
   function control(key, body) {
     const macro = P.macros[key],
-      spec = macro ? [key, macro.label, 0, 1, 0.01] : specs.get(key);
+      spec = macro ? [key, macro.label, ...(macro.range ?? [0, 1, 0.01])] : specs.get(key);
     const [, originalLabel, min, max, step] = spec,
       label =
         {
@@ -516,20 +516,15 @@
   };
   $('reset').onclick = () => {
     apply(F.defaults);
-    $('saved').value = 'builtin:daylight';
+    $('saved').value = '';
     syncMeta();
   };
   $('seedButton').onclick = () => {
     state.seed = (crypto.getRandomValues(new Uint32Array(1))[0] % 999999) + 1;
     sync();
   };
-  const looks = {
-    daylight: {},
-    reference: { widthPx: 1632, heightPx: 1528, originX: 106, originY: -6 },
-    blue: { baseColor: '#286dff' },
-    violet: { baseColor: '#9536e8', spread: 70 },
-    green: { baseColor: '#1da477' },
-  };
+  // Built-in looks: [key, label, settings over the defaults]. Empty until the new set is chosen.
+  const looks = [];
   const handle = $('origin');
   handle.onpointerdown = e => {
     if (busy) return;
@@ -571,21 +566,17 @@
       );
   } catch {}
   function savedList() {
-    const selected = $('saved').value || 'builtin:daylight';
+    const selected = $('saved').value;
     const built = document.createElement('optgroup');
     built.label = 'Готовые образы';
-    for (const [key, label] of [
-      ['daylight', 'Солнечный'],
-      ['reference', 'Солнечный · крупный план'],
-      ['blue', 'Электрический синий'],
-      ['violet', 'Фиолетовый'],
-      ['green', 'Изумрудный'],
-    ])
-      built.append(new Option(label, 'builtin:' + key));
+    for (const [key, label] of looks) built.append(new Option(label, 'builtin:' + key));
     const own = document.createElement('optgroup');
     own.label = 'Мои пресеты';
     Object.keys(presets).forEach(k => own.append(new Option(k, 'saved:' + k)));
-    $('saved').replaceChildren(built, own);
+    $('saved').replaceChildren(
+      new Option('По умолчанию', ''),
+      ...[built, own].filter(g => g.children.length)
+    );
     $('saved').value = selected;
   }
   function persist() {
@@ -615,8 +606,8 @@
       const key = value.slice(6);
       if (Object.hasOwn(presets, key)) apply(presets[key]);
     } else {
-      const key = value.slice(8);
-      apply({ ...F.defaults, ...looks[key], mode: state.mode });
+      const look = looks.find(([key]) => 'builtin:' + key === value);
+      apply({ ...F.defaults, ...(look?.[2] ?? {}), mode: state.mode });
     }
   };
   $('deletePreset').onclick = () => {

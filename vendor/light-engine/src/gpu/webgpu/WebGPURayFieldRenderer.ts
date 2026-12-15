@@ -57,7 +57,7 @@ export class WebGPURayFieldRenderer implements RayFieldRenderer {
     this.ctx = ctx;
     const format = navigator.gpu.getPreferredCanvasFormat();
     // probes read the canvas back; nothing else needs COPY_SRC on the swapchain
-    const probe = (globalThis as { __krestyProbe?: boolean }).__krestyProbe === true;
+    const probe = (globalThis as { __lightEngineProbe?: boolean }).__lightEngineProbe === true;
     ctx.configure({
       device: this.device,
       format,

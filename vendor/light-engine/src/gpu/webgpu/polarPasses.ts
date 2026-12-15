@@ -48,7 +48,7 @@ export class GPUPolarPasses {
       ]);
       return new GPUPolarPasses(device, pipes);
     } catch (err) {
-      console.warn('[kresty] exact light: WebGPU polar passes unavailable', err);
+      console.warn('[light-engine] exact light: WebGPU polar passes unavailable', err);
       return null;
     }
   }

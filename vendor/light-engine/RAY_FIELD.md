@@ -148,8 +148,6 @@ regex is qualifier-aware (`uniform highp usampler2D u_x` is a declaration too).
 
 ## The exact light (round 33) — `rays: 'exact'`, the default
 
-Porting it to another site, 1:1: `docs/LIGHT_PORT.md`.
-
 The slit light's rays were a **Monte-Carlo estimate**: 16–32 jittered steps toward the light
 centre plus 24 jittered bloom taps. Its noise WAS the grain the client saw, its half-step comb
 the ladders, its three chromatic taps the colour speckle, and rendering it below the screen's
@@ -191,13 +189,13 @@ farthest corner of the B-ink box) + 1 texel; θᵢ = 2π(i+½)/Nθ − π; offsc
 RAW fragcoord, never `main`'s y-flip; P3 never re-samples the mask, so passes cannot disagree.
 
 - **Rebuild key**: c, the mask revision, the kernel, Nθ, the LODs, penumbra, edge. Unchanged ⇒
-  all three passes skipped — «Музей» and an icon at rest. The main screen's cross turns, so it
+  all three passes skipped. A rotating mask
   rebuilds every frame: +0.1–0.9 ms on M1.
 - **Init self-test**: a white 1×1 mask must read back Nₙ·(n+1) = 255 through the real passes.
   Only a failed self-test drops to the march (`exactAvailable` false). WebGPU builds every
   pipeline with `createRenderPipelineAsync`, so a WGSL error throws and falls back rather than
   rendering blank. Each pass binds its FBO, sets its viewport, disables scissor and blend —
-  «О Крестах» enables scissor every frame, and leaked into P1 it would break only that page.
+  a leaked scissor would clip the first pass.
 - **Final pass** (`slitLight`'s exact branch): core = R at a uniform LOD (`coreMask`), bloom =
   the baked texture (`bakedBloom`), rays = `exactRays` (1 polar fetch at `ca` 0, 3 with the
   rainbow, + 2 for the behind-c band), haze when on. **`life` (the `vnoise(time)` gate) is
@@ -234,9 +232,7 @@ A noise-free light needs no more pixels than its finest feature — the mask edg
 [½·DPR, DPR]; **native whenever `dissolve` < 0.99** (a visible crisp core: the icons).
 `page/lightScale.ts` turns it into every consumer's canvas scale — exact: `detailScale` × the
 rung's fraction; march: the old ladder's scale — then caps the allocation at **8 MPx** (Intel,
-low tier, unknown GPU) or **16 MPx**, counting «О Крестах»'s full 2-viewport canvas. Measured
-at 1440 on the M1: main 1.024, «Музей» 1.0, «О Крестах» 2.0 — and with 33.2's ray edge 0.41, main
-**1.31** (crisper edges are finer detail); «Музей» stays on its ½·DPR floor, the icons on native.
+low tier, unknown GPU) or **16 MPx**.
 
 ## Quality governor (round 31; two ladders since round 33)
 
@@ -267,46 +263,3 @@ undone locks it for the session, as do two step-downs. The GPU name (`RayFieldRe
 only seeds the start (Intel / low tier → rung 3, else 2).
 **Pixels go before steps**: fewer steps turn the march's per-pixel jitter into a stipple,
 fewer pixels only soften a light that is soft anyway (`dissolve 1`, grain in CSS `#grain`).
-
-Consumers: `MainScreen`, `museumLight` and `pageLight` (live since 31.1) all feed it and resize on
-a change; since round 33 all three size their canvas through `page/lightScale.ts` and re-lay
-out on a DPR change (`matchMedia('(resolution: …dppx)')`). `RayFieldState.scissorPx` shades a sub-rectangle — how «О Крестах»'s 2-viewport canvas
-pays for one viewport. `?bake` restores the concept page's old bake. Dev switches: `?perf` (HUD), `?rung=N`, `?rs=`, `?steps=`, `?light=off`
-(no GPU submit — the compositor baseline), `?field=on` (the pre-31 cost). Query goes BEFORE
-the hash: `/?perf#museum`. `npm run bench:light` times the shader per rung, synced per
-frame — Apple GPUs' hidden-surface removal otherwise shades only the last of N opaque draws.
-
-## The light lab — `?lab` (round 33) and the shipped look (33.1)
-
-**What ships is the preset THROUGH the look**: `shared/lightLook.ts`'s `LOOK_DEFAULTS` is the
-user's own pick from the lab — since 33.2 exposure 1.05 · trail 1.47 · ray edge 0.41 · bloom 0.34 ·
-core 0.67, no rainbow, no haze — applied by every light builder on top of its preset
-(`applyLook`), and the film grain off (`GRAIN_DEFAULTS`). 33.1 had shipped trail 1.23, bloom 1.07,
-core 1.01, rainbow 0.02, haze 0.18 and grain 0.015 the same morning. The
-presets themselves are untouched, so `?rays=march` and the probes still compare like with like.
-To bake a new look: change those two constants and bump the lab's store key.
-
-`screens/lab/lightLab.ts`, dynamically imported, absent from a normal visit — **including on the
-deployed site** (`/?lab`, `/?lab#museum`, `/?lab#concept`). The designer's handles on main,
-«Музей» and «О Крестах», live, every default the shipped look:
-exposure · trail · ray edge · bloom · core · rainbow · penumbra · haze (amount, scale, drift,
-wind) · film grain (amount, speck size, still/film) · estimator (exact / pure / old) ·
-resolution (auto / native / 1 / ¾ / ½) · polar θ. **Copy URL** hands a look back as `lab.*`
-query keys (`?exp=` and `?rs=` were taken). It writes `shared/lightLook.ts`'s `LOOK`, which
-every light builder passes its params through (`applyLook` — the identity at defaults), plus
-`governor.setOverrides` and `setGrain`. Its panel is the contacts showcase's `ControlPanel`,
-moved to `shared/controlPanel.ts` and parameterised (store key, URL prefix, flag, title).
-
-**The film grain** (`shared/filmGrain.ts`) ships **off** (33.2; it was 0.015, 1 CSS px, moving in
-33.1) and, when on, shows on main and «Музей» only — «О Крестах» and the content pages hide
-`#grain` by design (round 16: over the map and white pages it reads as dirt). The speck size is set in CSS px (≈ constant
-visual angle, phone to TV) and drawn at
-device resolution: white noise per device pixel, gaussian-blurred to that size, in three
-prime-edged tiles (509 / 761 / 1021 device px) at equal weight, so nothing repeats on any
-screen. The old `#grain` was one 128-CSS-px tile — measured autocorrelation 0.59 at 256 device
-px, the "grid" in the client's screenshots; the new one measures 0.003 there. At amount 0 the
-layer is `display: none`, which also takes a full-screen overlay blend off every frame. **The
-tiles are built one per task, 1.5 s after load** — all three in one task blocked the main thread
-for 130–190 ms on an M1 (ten dropped frames at every load); now the largest task is ~14 ms and
-the output is byte-identical.
-

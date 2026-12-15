@@ -28,7 +28,7 @@ vec3 movingField(vec2 d){
   coverage+=window;
  }
  // Reproject the original optical field, retaining its radial falloff and bloom.
- // Continuous weights change ray population without replacing the Kresty engine.
+ // Continuous weights change ray population without replacing the GPU engine.
  light=light/max(coverage,1.);
  return mix(original,light,shapeMix);
 }
@@ -92,18 +92,18 @@ void main(){
     async init(canvas, force) {
       this.canvas = canvas;
       this.raw = document.createElement('canvas');
-      let backend = force || (await Kresty.selectBackend());
+      let backend = force || (await LightEngine.selectBackend());
       try {
         this.engine =
           backend === 'webgpu'
-            ? new Kresty.WebGPURayFieldRenderer()
-            : new Kresty.WebGL2RayFieldRenderer();
+            ? new LightEngine.WebGPURayFieldRenderer()
+            : new LightEngine.WebGL2RayFieldRenderer();
         await this.engine.init(this.raw);
       } catch (e) {
         if (backend === 'webgl2') throw e;
         this.engine?.destroy();
         this.raw = document.createElement('canvas');
-        this.engine = new Kresty.WebGL2RayFieldRenderer();
+        this.engine = new LightEngine.WebGL2RayFieldRenderer();
         await this.engine.init(this.raw);
       }
       const gl = (this.gl = canvas.getContext('webgl2', {
@@ -205,7 +205,9 @@ void main(){
           this.tracePaletteKey = paletteKey;
           this.traceGeometryKey = null;
         }
-        const geometryKey = JSON.stringify(TracedRays.specs.map(([k]) => s[k]));
+        const geometryKey = JSON.stringify(
+          TracedRays.specs.filter(([k]) => !TracedRays.paintKeys.includes(k)).map(([k]) => s[k])
+        );
         if (geometryKey !== this.traceGeometryKey) {
           this.tracePaths = TracedRays.geometry(s, this.traceModel, this.tracePalette);
           this.traceGeometryKey = geometryKey;
@@ -241,7 +243,7 @@ void main(){
       ]);
       if (key !== this.key) {
         const mask = aperture(s);
-        this.engine.setSignMask(mask, Kresty.buildLightMask(mask, { dissolve: 1 }));
+        this.engine.setSignMask(mask, LightEngine.buildLightMask(mask, { dissolve: 1 }));
         this.key = key;
       }
       const motion = F.motion(s, time),
@@ -249,7 +251,7 @@ void main(){
         clock = motion.clock,
         center = [(w * s.originX) / 100, (h * s.originY) / 100];
       const params = {
-        ...Kresty.VARIANTS[0].params,
+        ...LightEngine.VARIANTS[0].params,
         signSize: 650 * s.length,
         falloffL: 1800 * s.length,
         godrays:

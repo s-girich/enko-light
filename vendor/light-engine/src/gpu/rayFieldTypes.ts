@@ -182,7 +182,7 @@ export interface RayFieldState {
   /**
    * Shade only this rectangle — internal canvas px, top-left origin, `[x, y, w,
    * h]` (round 31). Pixels outside are left undefined (cleared), so it is only
-   * for a canvas larger than what is on screen: «О Крестах»'s light canvas is
+   * for a canvas larger than what is on screen: a light canvas can be
    * two viewports tall so the compositor can move it, and a LIVE light there
    * must not pay for the viewport that is off screen. Omitted = whole canvas.
    */

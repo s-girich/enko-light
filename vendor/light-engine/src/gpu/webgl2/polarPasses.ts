@@ -19,7 +19,7 @@ import type { ExactFrame } from '../exactLight';
  * answer before the light is trusted; only a failure there leaves the old march.
  *
  * STATE HYGIENE: each pass binds its own framebuffer and viewport, disables
- * scissor and blend, and binds exactly the units it reads. «О Крестах» enables
+ * scissor and blend, and binds exactly the units it reads. A caller may enable
  * scissor on EVERY frame, so a leaked scissor would clip these passes to the
  * on-screen band — broken on that one page and nowhere else.
  */
@@ -90,10 +90,10 @@ export class GLPolarPasses {
       try {
         const pp = new GLPolarPasses(gl, manual);
         if (pp.selfTest()) return pp;
-        console.warn(`[kresty] exact light: self-test failed (${manual ? 'RGBA32UI' : 'RGBA16F'})`);
+        console.warn(`[light-engine] exact light: self-test failed (${manual ? 'RGBA32UI' : 'RGBA16F'})`);
         pp.destroy();
       } catch (err) {
-        console.warn('[kresty] exact light: polar passes unavailable', err);
+        console.warn('[light-engine] exact light: polar passes unavailable', err);
       }
     }
     return null;

@@ -2,21 +2,22 @@
 (function (root) {
   'use strict';
   const specs = [
-    ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 1.3],
-    ['traceWidth', 'Толщина', 0.1, 1, 0.01, 0.16],
-    ['traceWidthVariation', 'Разброс толщины', 0, 1, 0.01, 0.89],
-    ['traceSwell', 'Утолщение к середине', 0, 1, 0.01, 0.5],
-    ['traceScale', 'Масштаб структур', 0, 1, 0.01, 0.47],
-    ['traceSeparation', 'Разделение', 0, 1, 0.01, 0.29],
-    ['traceGather', 'Сбор к ядру', 0, 1, 0.01, 0.09],
+    ['traceSpacing', 'Расстояние', 0.4, 20, 0.05, 1.1],
+    ['traceWidth', 'Толщина', 0.1, 1, 0.01, 0.15],
+    ['traceWidthVariation', 'Разброс толщины', 0, 1, 0.01, 1],
+    ['traceSwell', 'Утолщение к середине', 0, 1, 0.01, 1],
+    ['traceScale', 'Масштаб структур', 0, 1, 0.01, 0.25],
+    ['traceSeparation', 'Разделение', 0, 1, 0.01, 0.01],
+    ['traceGather', 'Сбор к ядру', 0, 1, 0.01, 0],
     ['traceSilhouette', 'Силуэт', 0, 1, 0.01, 0],
-    ['traceLength', 'Длина штрихов', 0.08, 1.5, 0.01, 0.86],
-    ['traceDensity', 'Плотность штрихов', 0, 1, 0.01, 0.85],
-    ['traceConcentration', 'Концентрация', 0, 1, 0.01, 0.5],
+    ['traceLength', 'Длина штрихов', 0.08, 1.5, 0.01, 0.9],
+    ['traceDensity', 'Плотность штрихов', 0, 1, 0.01, 0.9],
+    ['traceConcentration', 'Концентрация', 0, 1, 0.01, 0.35],
     ['traceTaper', 'Форма окончания', 0.02, 1, 0.01, 0.25],
     ['traceFlow', 'Следование направлению', 0, 1, 0.01, 1],
     ['traceThreshold', 'Порог детализации', 0, 0.8, 0.01, 0.02],
-    ['traceColors', 'Количество цветов', 2, 10, 1, 9],
+    ['traceColors', 'Количество цветов', 2, 10, 1, 4],
+    ['traceOpacity', 'Непрозрачность штрихов', 0, 1, 0.01, 1],
     ['traceSaturation', 'Насыщенность', 0, 1.5, 0.01, 1.5],
     ['traceContrast', 'Контраст', 0.4, 2, 0.01, 0.97],
     ['traceLightInfluence', 'Влияние свечения', 0, 1, 0.01, 0.65],
@@ -696,7 +697,9 @@
       points,
     };
   }
-  // `under` (Combo mode): an image drawn first, so the strokes lie over the light rendering.
+  // Drawing-only settings: they change how strokes are painted, never their geometry.
+  const paintKeys = ['traceOpacity'];
+  // `under` (Combo mode): an image drawn first; strokes are painted plainly over it (source-over).
   function draw(canvas, s, paths, w, h, transparent, under = null) {
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
@@ -709,8 +712,10 @@
     }
     if (under) ctx.drawImage(under, 0, 0, w, h);
     ctx.setTransform(w, 0, 0, (h * s.widthPx) / s.heightPx, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    const layer = s.traceOpacity ?? 1;
     for (const { points, fill, opacity = 1 } of paths) {
-      ctx.globalAlpha = opacity;
+      ctx.globalAlpha = opacity * layer;
       ctx.beginPath();
       ctx.moveTo(...points[0]);
       for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
@@ -723,17 +728,19 @@
   function svg(s, paths) {
     const w = s.widthPx,
       h = s.heightPx,
-      bg = s.transparent ? '' : `<rect width="${w}" height="${h}" fill="${s.background}"/>`;
+      bg = s.transparent ? '' : `<rect width="${w}" height="${h}" fill="${s.background}"/>`,
+      layer = s.traceOpacity ?? 1;
     const shapes = paths
       .map(
         ({ fill, points, opacity = 1 }) =>
-          `<path opacity="${opacity.toFixed(5)}" fill="${fill}" d="M${points.map(p => p.map(n => (n * w).toFixed(3)).join(' ')).join('L')}Z"/>`
+          `<path opacity="${(opacity * layer).toFixed(5)}" fill="${fill}" d="M${points.map(p => p.map(n => (n * w).toFixed(3)).join(' ')).join('L')}Z"/>`
       )
       .join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" overflow="hidden">${bg}${shapes}</svg>`;
   }
   const api = {
     specs,
+    paintKeys,
     visibleSpecs,
     normalize,
     fixed,

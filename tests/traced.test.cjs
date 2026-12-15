@@ -38,7 +38,7 @@ test('browser script order preserves the new mode and sanitized controls in pres
  const context=vm.createContext({});context.window=context;
  for(const name of ['grid','traced','field'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',name+'.js'),'utf8'),context);
  const F=context.LightField,s=F.clean({...F.defaults,mode:'traced',traceColors:100,traceSpacing:NaN});
- assert.equal(s.mode,'traced');assert.equal(s.traceColors,10);assert.equal(s.traceSpacing,1.3);
+ assert.equal(s.mode,'traced');assert.equal(s.traceColors,10);assert.equal(s.traceSpacing,1.1);
  assert.deepEqual(F.clean(JSON.parse(JSON.stringify(s))),s);
  const old=F.clean({...s,mode:'next',traceSpacing:1.8});assert.equal(old.mode,'traced');assert.equal(old.traceSpacing,1.8);
 });

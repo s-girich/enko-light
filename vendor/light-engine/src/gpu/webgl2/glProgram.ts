@@ -55,7 +55,7 @@ export function compileProgram(
     const missing = declared.filter((n) => !locs.has(n));
     if (missing.length) {
       console.error(
-        `[kresty] ${label}: ${missing.length} uniform(s) declared in the shader but not in the ` +
+        `[light-engine] ${label}: ${missing.length} uniform(s) declared in the shader but not in the ` +
           `name list — every upload to them is a SILENT no-op: ${missing.join(', ')}`,
       );
     }

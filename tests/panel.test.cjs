@@ -57,7 +57,7 @@ test('compact panel initializes and toggles mode, export, macros and saved prese
  get('tab-light').onclick();get('tab-traced').onclick();assert.equal(c.LightStudio.state.traceSpacing,1.8);assert.equal(JSON.stringify(c.LightStudio.rays()),rays);
  get('edges').value='.7';get('edges').oninput();assert.equal(c.LightStudio.state.softness,.7);assert.ok(Math.abs(c.LightStudio.state.sharpness-.3)<1e-12);
  get('presetName').value='Проверка';get('savePreset').onclick();assert.equal(get('saved').value,'saved:Проверка');assert.equal(get('deletePreset').hidden,false);
- get('saved').value='builtin:blue';get('saved').onchange();assert.equal(c.LightStudio.state.baseColor,'#286dff');
+ get('saved').value='';get('saved').onchange();assert.equal(c.LightStudio.state.baseColor,'#003e94');assert.equal(c.LightStudio.state.softness,.47);
  get('saved').value='saved:Проверка';get('saved').onchange();assert.equal(c.LightStudio.state.softness,.7);assert.equal(c.LightStudio.state.mode,'traced');assert.equal(c.LightStudio.state.traceSpacing,1.8);
  const corner=all.find(e=>e.dataset.corner===0);corner.onclick();assert.equal(c.LightStudio.state.originX,-6);assert.equal(c.LightStudio.state.originY,-6);
 });
@@ -98,8 +98,18 @@ test('speed is real: it shortens the seamless loop; both colors accept HEX',asyn
  const a={...F.defaults,duration:8,speed:1},b={...a,speed:2};
  assert.equal(F.loop(b,2).duration,4);assert.equal(F.cycle(b),4);assert.ok(Math.abs(F.loop(b,1).phase-F.loop(a,2).phase)<1e-12);
  assert.deepEqual(F.loop(b,0),F.loop(b,4));
- const {c,get}=await boot();assert.equal(c.LightStudio.state.background,'#242424');
+ const {c,get}=await boot();assert.equal(c.LightStudio.state.background,'#122a4b');
  get('speed').value='2';get('speed').oninput();assert.equal(get('timeline').max,4);
  get('hex').value='FF00AA';get('hex').onchange();assert.equal(get('baseColor').value,'#ff00aa');
  get('backgroundHex').value='#abc';get('backgroundHex').onchange();assert.equal(get('background').value,'#aabbcc');
+});
+test('off-frame depth slides the source along the corner diagonal', () => {
+  const P = require('../src/panel.js'), F = require('../src/field.js'), m = P.macros.originDepth;
+  const s = { ...F.defaults, originX: 106, originY: -6 };
+  assert.equal(m.read(s), 6);
+  const n = m.write(s, 20);
+  assert.equal(n.originX, 120); assert.equal(n.originY, -20); assert.equal(n.rotation, s.rotation);
+  assert.equal(m.read(n), 20);
+  const low = m.write({ ...s, originX: -6, originY: 106 }, 10);
+  assert.equal(low.originX, -10); assert.equal(low.originY, 110);
 });

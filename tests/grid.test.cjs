@@ -21,14 +21,14 @@ test('Grid presets round-trip without changing authoritative geometry, motion or
 test('Light and Grid share an engine frame; only Grid reads a reduced map',()=>{
  const c=context(),F=c.LightField,r=new c.LightRenderer(),calls={engine:0,upload:0,read:0,mask:0},uniforms={};
  const gl={getUniformLocation(p,k){return k;},useProgram(){},bindVertexArray(){},viewport(...v){calls.viewport=v;},bindTexture(){},pixelStorei(){},texImage2D(){calls.upload++;},uniform1i(){},uniform1f(k,v){uniforms[k]=v;},uniform2f(){},uniform3fv(k,v){uniforms[k]=Array.from(v);},uniform4fv(k,v){uniforms[k]=Array.from(v);},uniform1fv(k,v){uniforms[k]=Array.from(v);},drawArrays(){},readPixels(x,y,w,h,f,t,data){calls.read++;calls.sample=[w,h];data.fill(128);}};
- c.Kresty={VARIANTS:[{params:{}}],buildLightMask(x){return x;}};
+ c.LightEngine={VARIANTS:[{params:{}}],buildLightMask(x){return x;}};
  Object.assign(r,{gl,canvas:{width:960,height:540},raw:{},maxSize:8192,locs:{},engine:{resize(){},setSignMask(){calls.mask++;},setDebug(){},render(){calls.engine++;}}});
  r.gridView={render(canvas,s,map,w,h){assert.equal(map.data.length,map.width*map.height*4);canvas.width=w;canvas.height=h;}};
  const s=F.defaults;r.render(s,2,960,540);const geometry=uniforms['rayGeometry[0]'],palette=uniforms['palette[0]'];
  assert.equal(calls.read,0);assert.equal(calls.engine,1);assert.equal(r.outputCanvas,r.canvas);
  r.render({...s,mode:'grid'},2,960,540);
  assert.equal(calls.engine,1);assert.equal(calls.upload,1);assert.equal(calls.mask,1);assert.equal(calls.read,1);
- assert.deepEqual(calls.sample,[480,270]);assert.deepEqual(uniforms['rayGeometry[0]'],geometry);assert.deepEqual(uniforms['palette[0]'],palette);
+ assert.deepEqual(calls.sample,[384,216]);assert.deepEqual(uniforms['rayGeometry[0]'],geometry);assert.deepEqual(uniforms['palette[0]'],palette);
  assert.equal(r.outputCanvas,r.gridCanvas);assert.equal(uniforms.transparent,1);
  r.render({...s,mode:'grid',gridDensity:20},2,960,540);assert.equal(calls.engine,1);
  r.render(s,2,960,540);assert.equal(calls.read,2);assert.equal(calls.engine,1);assert.deepEqual(calls.viewport,[0,0,960,540]);assert.equal(uniforms.transparent,0);

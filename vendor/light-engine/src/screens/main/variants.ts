@@ -76,8 +76,8 @@ const siyanieParams: RayFieldParams = {
   // canvas matches the display. Since the frame governor renders at 1.25 on a
   // 2× screen, each grain pixel is stretched ~1.6× and bilinear-smoothed into
   // soft blotches (the client: "why is this grain so big?"). `#grain` is drawn
-  // at display resolution on every page this light is on (main, «Музей»);
-  // «О Крестах» hides it and already rendered its icons at grain 0. The 1/255
+  // at display resolution when enabled.
+  // The 1/255
   // dither in the shader stays — that is anti-banding, not grain.
   grain: 0,
   // ROUND 33: 0, was 0.03. The user: "I don't like these rainbows". It was a

@@ -211,7 +211,7 @@ export function exactFrame(
   const penLod = pen > 0 ? Math.max(0, Math.log2(Math.max(1, pen * PENUMBRA_MAX_UV * mask.size))) : 0;
   const edge = Math.max(0, Math.min(1, p.rayEdge ?? 0));
   // c moves every frame on the main screen (rotation + an off-centre cursor),
-  // so the key only spares the still pages: «Музей» and the icons at rest
+  // so the key only spares static frames
   const q = (v: number, k: number) => Math.round(v * k);
   const key = [
     q(c[0], 1e5),

@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
   const sections = [
-    ['Лучи', ['rotation', 'spread', 'length', 'count', 'thickness', 'edges', 'variation']],
+    ['Лучи', ['rotation', 'spread', 'length', 'originDepth', 'count', 'thickness', 'edges', 'variation']],
     ['Свет и цвет', ['intensity', 'glow', 'contrast', 'richness']],
     ['Анимация', ['motionIntensity', 'speed', 'motionShape', 'motionLight', 'motionColor']],
   ];
@@ -54,7 +54,31 @@
   }
   // Glow = penumbra plus a bloom curve through the default (0.15 -> 0.006) up to bloom 1.
   const GLOW_BLOOM_POWER = 2.7;
+  // Off-frame depth: how far the source sits beyond the nearest corner along the canvas diagonal,
+  // in percent (the same units as the PRO coordinates). Moving it shifts both coordinates equally,
+  // so the source slides along the diagonal and the ray direction is kept.
+  const DEPTH_MAX = 25;
+  const side = v => (v >= 50 ? 1 : -1),
+    beyond = (v, d) => (d > 0 ? v - 100 : -v);
+  function depth(s) {
+    const sx = side(s.originX),
+      sy = side(s.originY);
+    return Math.max(0, Math.min(DEPTH_MAX, beyond(s.originX, sx), beyond(s.originY, sy)));
+  }
   const macros = {
+    originDepth: {
+      label: 'Глубина за кадром',
+      range: [0, DEPTH_MAX, 0.1],
+      read: depth,
+      write: (s, v) => {
+        const delta = v - depth(s);
+        return {
+          ...s,
+          originX: s.originX + side(s.originX) * delta,
+          originY: s.originY + side(s.originY) * delta,
+        };
+      },
+    },
     edges: {
       label: 'Мягкость краёв',
       read: s => s.softness,
@@ -78,6 +102,8 @@
     motionShape: 'Количество, толщина, мягкость и колебание лучей.',
     motionLight: 'Пульсация яркости, ореола и контраста, мерцание.',
     motionColor: 'Перетекание оттенков вдоль лучей.',
+    originDepth: 'Сдвигает источник по диагонали от угла дальше за кадр; направление лучей не меняется.',
+    traceOpacity: 'Плотность штрихов поверх света или фона: 1 — полностью непрозрачные.',
   };
   const corners = [
     ['↘', 'Сверху слева', -6, -6],

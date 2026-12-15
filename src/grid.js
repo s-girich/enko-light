@@ -2,13 +2,13 @@
 (function () {
   'use strict';
   const specs = [
-    ['gridSize', 'Шаг сетки', 4, 48, 1, 8],
+    ['gridSize', 'Шаг сетки', 4, 48, 1, 10],
     ['gridDensity', 'Плотность символов', 1, 100, 1, 100],
     ['gridDensityContrast', 'Контраст плотности', 20, 240, 1, 155],
     ['gridRasterSmoothness', 'Плавность растра', 0, 100, 1, 100],
     ['gridSolidThreshold', 'Порог уплотнения', 25, 90, 1, 25],
-    ['gridBaseSize', 'Размер символов', 10, 110, 1, 105],
-    ['gridSizeVariation', 'Разброс размеров', -100, 100, 1, -28],
+    ['gridBaseSize', 'Размер символов', 10, 110, 1, 95],
+    ['gridSizeVariation', 'Разброс размеров', -100, 100, 1, 0],
     ['gridRotation', 'Поворот символов', -180, 180, 1, 0],
     ['gridPrintWidth', 'Ширина печати, мм', 1, 2000, 0.01, 210],
     ['gridPrintHeight', 'Высота печати, мм', 1, 2000, 0.01, 118.13],
@@ -18,7 +18,7 @@
     mode: 'light',
     gridModule: 'text',
     gridSymbols: 'ЭНКО',
-    gridAlignTextRows: false,
+    gridAlignTextRows: true,
     gridOrderedText: false,
     gridSolidAreas: true,
     gridSvg: '',

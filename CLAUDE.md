@@ -11,7 +11,7 @@ Offline app: classic `<script>` tags in `index.html` (order matters), no modules
 | File | Role |
 |---|---|
 | `src/field.js` | Settings schema (`groups`, defaults), `clean()` validation, ray descriptors, periodic clock, OKLCH palette. No GPU. |
-| `src/renderer.js` | Kresty state adapter, ray aperture, GPU spectral/background compositor. |
+| `src/renderer.js` | GPU state adapter, ray aperture, GPU spectral/background compositor. |
 | `src/grid.js` | Grid mode: symbol rasterizer, SVG export. |
 | `src/traced.js` | Traced (strokes) mode and its SVG export. |
 | `src/export.js` | PNG, VP9/WebM, H.264/MP4 at independent resolution. |
@@ -22,8 +22,8 @@ Offline app: classic `<script>` tags in `index.html` (order matters), no modules
 
 # Do not read or edit
 
-- `src/kresty-engine.js` is generated (145 KB). Never hand-edit; regenerate with `npm run bundle-engine` (Node 24+).
-- `vendor/kresty/` is an unchanged upstream snapshot. Read only when touching engine integration; see `NOTICE.md` (the licence is unconfirmed).
+- `src/light-engine.js` is generated (145 KB). Never hand-edit; regenerate with `npm run bundle-engine` (Node 24+).
+- `vendor/light-engine/` contains the GPU sources. Read only when touching engine integration.
 - `docs/archive/` and `docs/CHANGELOG.md` are history. Current behaviour lives in `README.md` and the code.
 - `tests/output/` holds git-ignored screenshots.
 
