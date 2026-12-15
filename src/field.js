@@ -153,74 +153,79 @@
     };
   }
 
-  // The optical controls move gently out of phase. Most of the motion comes
-  // from energy travelling across the fan, rather than a global exposure pulse.
+  // Integer harmonics on a seeded, periodic domain: both value and derivative
+  // meet at the seam. Related controls share expansion, with per-ray offsets.
   function motion(s, time) {
     const clock = loop(s, time),
-      master = s.motionIntensity ?? 0,
-      tau = 2 * Math.PI,
-      phase = clock.phase + random(s.seed)() * tau,
-      amount = k => master * (s[k] ?? 0),
+      phase = clock.phase,
+      master = s.motionIntensity ?? 0;
+    const seedPhase = random(s.seed)() * Math.PI * 2;
+    const wave = (offset = 0) =>
+      0.62 * Math.sin(phase + seedPhase + offset) +
+      0.26 * Math.sin(2 * phase - offset * 0.73 + seedPhase) +
+      0.12 * Math.sin(3 * phase + offset * 1.3);
+    const amount = k => master * (s[k] ?? 0),
       p = { ...s };
     const limits = Object.fromEntries(
       groups.flatMap(g => g[1].map(([k, , lo, hi]) => [k, [lo, hi]]))
     );
     const bound = (k, v) => Math.max(limits[k][0], Math.min(limits[k][1], v));
     const add = (k, amp, range, offset) =>
-      (p[k] = bound(k, s[k] + amount(amp) * range * Math.sin(phase + offset)));
-    add('sharpness', 'sharpnessMotion', 0.24, 2.8);
-    add('softness', 'softnessMotion', 0.2, 0.2);
-    add('intensity', 'exposureMotion', s.intensity * 0.3, -0.15);
-    add('bloom', 'bloomMotion', Math.max(0.06, s.bloom * 0.3), 3.8);
-    add('penumbra', 'penumbraMotion', 0.18, 5.2);
-    add('contrast', 'contrastMotion', s.contrast * 0.12, 0.4);
-    add('core', 'coreMotion', 0.26, 3.1);
-
+      (p[k] = bound(k, s[k] + amount(amp) * range * wave(offset)));
+    const multiply = (k, amp, range, offset) =>
+      (p[k] = bound(k, s[k] * Math.exp(amount(amp) * range * wave(offset))));
+    add('count', 'countMotion', Math.min(6, Math.max(2, s.count * 0.5)), 0.4);
+    multiply('density', 'densityMotion', 0.8, 0.6);
+    multiply('thickness', 'thicknessMotion', 0.8, 0.1);
+    add('sharpness', 'sharpnessMotion', 0.65, 2.8);
+    add('softness', 'softnessMotion', 0.65, 0.2);
+    add('asymmetry', 'asymmetryMotion', 0.8, 1.7);
+    add('variation', 'variationMotion', 0.55, 3.2);
+    multiply('coreWidth', 'coreWidthMotion', 0.6, 0.35);
+    multiply('intensity', 'exposureMotion', 0.45, 0.5);
+    add('bloom', 'bloomMotion', Math.max(0.12, s.bloom * 0.65), 0.15);
+    add('penumbra', 'penumbraMotion', 0.5, 0.2);
+    multiply('contrast', 'contrastMotion', 0.3, 2.6);
+    add('core', 'coreMotion', 0.6, 0.65);
     const base = rays(s),
-      span = ((s.spread * Math.PI) / 180) * s.width * s.divergence,
-      pitch = span / Math.max(2, s.count - 1),
-      travel = pitch * (amount('movement') + 1.05 * amount('variationMotion') +
-        0.45 * amount('asymmetryMotion')),
-      descriptors = [];
-    // Two overlapping passes per source. Each travels in one direction and
-    // wraps only at zero weight and zero weight derivative. cos² + sin² = 1.
-    for (let pass = 0; pass < (travel ? 2 : 1); pass++) {
-      base.forEach((ray, i) => {
-        const position = i / base.length,
-          wave = phase - tau * position,
-          local = Math.sin(wave) + 0.22 * Math.sin(2 * wave - 0.7),
-          // Phase speed stays positive (0.58..1.42). The seeded radius
-          // staggers the handoffs so neighbouring beams can merge.
-          offset =
-            (phase + 0.42 * Math.sin(wave - 0.5)) / tau -
-            position * 0.85 +
-            (ray.radius - 0.24) * amount('variationMotion') * 2 +
-            pass * 0.5,
-          u = offset - Math.floor(offset),
-          visibility = travel ? Math.sin(Math.PI * u) ** 2 : 1,
-          stretch = Math.exp(
-            amount('thicknessMotion') * (0.36 * local - 0.22) +
-            0.16 * amount('coreWidthMotion') * Math.cos(wave) +
-            (p.softness - s.softness) * 0.4
-          ),
-          strength = Math.exp(0.85 * amount('densityMotion') * Math.sin(2 * wave + 1.2)) *
-            (1 - 0.92 * amount('countMotion') * (0.5 - 0.5 * Math.cos(wave)));
-        descriptors.push({
-          sourceAngle: ray.angle,
-          sourceWidth: ray.width,
-          angle: ray.angle + (2 * u - 1) * travel,
-          width: Math.max(0.002, ray.width * stretch),
-          weight: visibility * strength,
-        });
-      });
-    }
-    // Hold the integrated angular light near its resting value as rays widen.
-    const resting = base.reduce((sum, ray) => sum + ray.width, 0),
-      current = descriptors.reduce((sum, ray) => sum + ray.width * ray.weight, 0),
-      gain = Math.pow(resting / current, 0.5);
-    for (const ray of descriptors) ray.weight *= gain;
+      span = ((s.spread * Math.PI) / 180) * s.width * s.divergence;
+    const countRange = amount('countMotion') * Math.min(6, Math.max(2, s.count * 0.5));
+    const total = Math.min(24, Math.ceil(s.count + countRange));
+    const descriptors = Array.from({ length: total }, (_, i) => {
+      const original = base[i % base.length],
+        isExtra = i >= base.length;
+      const rng = random(s.seed + i * 7919),
+        offset = rng() * Math.PI * 2;
+      // Fixed identities and slots. Only visibility changes as continuous count moves.
+      let visibility = Math.max(0, Math.min(1, p.count - i));
+      visibility = visibility * visibility * (3 - 2 * visibility);
+      const position = isExtra ? (rng() - 0.5) * span : original.angle;
+      const independent = wave(offset);
+      const angle =
+        position +
+        (p.asymmetry - s.asymmetry) * span * 0.22 +
+        amount('variationMotion') * span * 0.14 * independent;
+      const width = Math.max(
+        0.002,
+        (original.width *
+          (p.thickness / s.thickness) *
+          (p.coreWidth / s.coreWidth) *
+          Math.exp(amount('thicknessMotion') * 0.25 * independent) *
+          (1 + p.softness)) /
+          (1 + s.softness)
+      );
+      return {
+        sourceAngle: original.angle,
+        sourceWidth: original.width,
+        angle,
+        width,
+        weight:
+          visibility *
+          (p.density / s.density) *
+          Math.exp(amount('densityMotion') * 0.2 * independent),
+      };
+    });
     const geometryKeys = [
-      'movement',
       'countMotion',
       'densityMotion',
       'thicknessMotion',
