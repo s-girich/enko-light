@@ -174,25 +174,21 @@
       (p[k] = bound(k, s[k] + amount(amp) * range * wave(offset)));
     const multiply = (k, amp, range, offset) =>
       (p[k] = bound(k, s[k] * Math.exp(amount(amp) * range * wave(offset))));
-    // Stagger the width envelope from exposure and density so widening does
-    // not brighten the whole fan at the same time.
-    const widthPhase = Math.PI;
     add('count', 'countMotion', Math.min(6, Math.max(2, s.count * 0.5)), 0.4);
     multiply('density', 'densityMotion', 0.8, 0.6);
-    multiply('thickness', 'thicknessMotion', 0.8, 0.1 + widthPhase);
+    multiply('thickness', 'thicknessMotion', 0.8, 0.1);
     add('sharpness', 'sharpnessMotion', 0.65, 2.8);
-    add('softness', 'softnessMotion', 0.65, 0.2 + widthPhase);
+    add('softness', 'softnessMotion', 0.65, 0.2);
     add('asymmetry', 'asymmetryMotion', 0.8, 1.7);
     add('variation', 'variationMotion', 0.55, 3.2);
-    multiply('coreWidth', 'coreWidthMotion', 0.6, 0.35 + widthPhase);
+    multiply('coreWidth', 'coreWidthMotion', 0.6, 0.35);
     multiply('intensity', 'exposureMotion', 0.45, 0.5);
     add('bloom', 'bloomMotion', Math.max(0.12, s.bloom * 0.65), 0.15);
     add('penumbra', 'penumbraMotion', 0.5, 0.2);
     multiply('contrast', 'contrastMotion', 0.3, 2.6);
     add('core', 'coreMotion', 0.6, 0.65);
     const base = rays(s),
-      span = ((s.spread * Math.PI) / 180) * s.width * s.divergence,
-      pitch = span / Math.max(2, s.count - 1);
+      span = ((s.spread * Math.PI) / 180) * s.width * s.divergence;
     const countRange = amount('countMotion') * Math.min(6, Math.max(2, s.count * 0.5));
     const total = Math.min(24, Math.ceil(s.count + countRange));
     const descriptors = Array.from({ length: total }, (_, i) => {
@@ -205,13 +201,10 @@
       visibility = visibility * visibility * (3 - 2 * visibility);
       const position = isExtra ? (rng() - 0.5) * span : original.angle;
       const independent = wave(offset);
-      // Use the aperture's quadratic asymmetry: the center stays anchored.
-      const fanPosition = isExtra ? position / span : s.count === 1 ? 0 : i / (s.count - 1) - 0.5;
-      const angularDrift = Math.sin(phase + seedPhase + offset);
       const angle =
         position +
-        (p.asymmetry - s.asymmetry) * span * 0.4 * fanPosition ** 2 +
-        amount('variationMotion') * pitch * 0.4 * angularDrift;
+        (p.asymmetry - s.asymmetry) * span * 0.22 +
+        amount('variationMotion') * span * 0.14 * independent;
       const width = Math.max(
         0.002,
         (original.width *
