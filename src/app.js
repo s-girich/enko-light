@@ -62,7 +62,6 @@
     };
   }
   const P = LightPanel,
-    rows = new Map(),
     specs = new Map(
       [...F.groups.flatMap(g => g[1]), ...GridView.specs, ...TracedRays.specs].map(x => [x[0], x])
     );
@@ -111,7 +110,6 @@
     }
     row.append(lab, number, range);
     body.append(row);
-    rows.set(key, row);
   }
   for (const [index, [title, keys]] of P.sections.entries()) {
     const body = section(title);
@@ -139,70 +137,6 @@
     if (!P.hiddenControls.has(key)) control(key, $('traceBody'));
   for (const [key] of GridView.specs.filter(([k]) => !P.hiddenControls.has(k)))
     control(key, key.startsWith('gridPrint') ? $('printOptions') : $('gridBody'));
-  for (const [key, label, type] of [
-    ['gridModule', 'Тип символов', 'select'],
-    ['gridSymbols', 'Набор символов', 'text'],
-    ['gridAlignTextRows', 'Выровнять строки', 'checkbox'],
-    ['gridOrderedText', 'Порядок чтения', 'checkbox'],
-    ['gridSolidAreas', 'Уплотнять светлые области', 'checkbox'],
-  ]) {
-    const row = document.createElement('label');
-    row.className = 'select-row';
-    row.textContent = label;
-    const input = document.createElement(type === 'select' ? 'select' : 'input');
-    input.id = key;
-    if (type === 'select')
-      for (const name of ['text', 'circle', 'star', 'snowflake', 'svg'])
-        input.add(
-          new Option(
-            {
-              text: 'Текст',
-              circle: 'Круг',
-              star: 'Звезда',
-              snowflake: 'Снежинка',
-              svg: 'Свой SVG',
-            }[name],
-            name
-          )
-        );
-    else input.type = type;
-    if (type === 'text') input.maxLength = 128;
-    input.oninput = () => {
-      state = F.clean({ ...state, [key]: type === 'checkbox' ? input.checked : input.value });
-      syncMeta();
-    };
-    row.append(input);
-    $('gridBody').prepend(row);
-    rows.set(key, row);
-  }
-  const svgInput = document.createElement('input');
-  svgInput.type = 'file';
-  svgInput.accept = '.svg,image/svg+xml';
-  svgInput.setAttribute('aria-label', 'Свой SVG-символ');
-  svgInput.hidden = true;
-  const svgButton = document.createElement('button');
-  svgButton.className = 'wide';
-  svgButton.textContent = 'Загрузить SVG-символ';
-  svgButton.onclick = () => svgInput.click();
-  $('gridBody').append(svgButton, svgInput);
-  svgInput.onchange = async () => {
-    try {
-      const file = svgInput.files[0];
-      if (!file) return;
-      if (file.size > 50000) throw Error('Размер SVG-символа не должен превышать 50 КБ.');
-      const raw = await file.text();
-      if (!GridView.isSafeSvgSource(raw))
-        throw Error('SVG содержит неподдерживаемые активные элементы.');
-      const next = { ...state, gridSvg: raw, gridModule: 'svg' };
-      await GridView.prepare(next);
-      state = F.clean(next);
-      sync();
-    } catch (e) {
-      status(errorText(e));
-    } finally {
-      svgInput.value = '';
-    }
-  };
   const modeTabs = ['light', 'grid', 'traced', 'combo'].map(mode => [mode, $('tab-' + mode)]);
   for (const [index, [mode, tab]] of modeTabs.entries()) {
     tab.onclick = () => {
@@ -254,8 +188,7 @@
     $('status').textContent = text;
   }
   function syncMeta() {
-    const grid = state.mode === 'grid',
-      text = state.gridModule === 'text';
+    const grid = state.mode === 'grid';
     const traced = state.mode === 'traced',
       combo = state.mode === 'combo';
     $('gridControls').hidden = !grid;
@@ -266,11 +199,6 @@
       tab.tabIndex = active ? 0 : -1;
     }
     $('modePanel').setAttribute('aria-labelledby', 'tab-' + state.mode);
-    for (const key of ['gridSymbols', 'gridAlignTextRows', 'gridOrderedText'])
-      rows.get(key).hidden = !text;
-    rows.get('gridSolidThreshold').hidden = !state.gridSolidAreas;
-    rows.get('gridRotation').hidden = text && state.gridAlignTextRows;
-    svgButton.hidden = state.gridModule !== 'svg';
     for (const button of document.querySelectorAll('[data-corner]')) {
       const c = P.corners[Number(button.dataset.corner)];
       button.setAttribute('aria-pressed', String(state.originX === c[2] && state.originY === c[3]));
@@ -283,9 +211,6 @@
     $('printOptions').hidden = !grid || kind.value !== 'svg';
     $('pngExport').textContent = 'Скачать ' + kind.value.toUpperCase() + ' ↗';
     $('deletePreset').hidden = !$('saved').value.startsWith('saved:');
-    for (const k of ['gridModule', 'gridSymbols']) $(k).value = state[k];
-    for (const k of ['gridAlignTextRows', 'gridOrderedText', 'gridSolidAreas'])
-      $(k).checked = state[k];
     for (const k of ['baseColor', 'background', 'fps']) $(k).value = state[k];
     for (const k of ['widthPx', 'heightPx']) showNumeric($(k), k);
     $('transparent').checked = state.transparent;
@@ -549,7 +474,7 @@
       ) {
         apply(GridView.fromLegacy(data, state));
         status(
-          'Настройки старой сетки загружены. Текущие лучи и цвета сохранены. При необходимости загрузите SVG-символ заново.'
+          'Настройки старой сетки загружены.'
         );
       } else throw Error('Выберите пресет студии света ENKO или прежнего генератора сетки.');
     } catch (e) {

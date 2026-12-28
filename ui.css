@@ -22,7 +22,7 @@
 
 #artboard { background: repeating-conic-gradient(var(--border) 0% 25%, var(--background) 0% 50%) 0 / 16px 16px; }
 
-button:not(#origin), select, input.numeric, #gridSymbols, #presetName, input[type=color] {
+button:not(#origin), select, input.numeric, #presetName, input[type=color] {
   min-height: 2.25rem; border: 1px solid var(--input); border-radius: var(--radius);
   background-color: var(--background); color: var(--foreground);
   box-shadow: 0 1px 2px rgb(0 0 0 / .05);
@@ -97,7 +97,7 @@ input[type=range]::-moz-range-thumb {
   font-weight: 700;
 }
 
-#gridSymbols, #presetName, .size-row input { padding: 8px 10px; }
+#presetName, .size-row input { padding: 8px 10px; }
 .control input.numeric {
   font-size: 13px; font-weight: 500; background: var(--secondary);
   border-color: transparent; box-shadow: none;

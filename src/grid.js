@@ -29,12 +29,6 @@
       if (Number.isFinite(input[k]))
         s[k] = Math.max(lo, Math.min(hi, step === 1 ? Math.round(input[k]) : input[k]));
     if (input.mode === 'grid') s.mode = input.mode;
-    if (['text', 'circle', 'star', 'snowflake', 'svg'].includes(input.gridModule))
-      s.gridModule = input.gridModule;
-    if (typeof input.gridSymbols === 'string')
-      s.gridSymbols = Array.from(input.gridSymbols).slice(0, 128).join('');
-    for (const k of ['gridAlignTextRows', 'gridOrderedText', 'gridSolidAreas'])
-      if (typeof input[k] === 'boolean') s[k] = input[k];
     if (
       typeof input.gridSvg === 'string' &&
       input.gridSvg &&

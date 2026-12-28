@@ -122,6 +122,7 @@
     'gridRasterSmoothness',
     'gridDensity',
     'gridDensityContrast',
+    'gridRotation', // Aligned text rows do not rotate.
     'traceSaturation',
     'traceContrast',
     'traceThreshold',

@@ -35,14 +35,15 @@ aside {
 .actions { position: sticky; top: 0; z-index: 2; background: inherit; padding: 12px 0; }
 .actions button:not(#origin) { min-height: 40px; font-size: 14px; }
 aside section { padding: 19px 18px; border-radius: 15px; background: var(--card); }
-aside section + section, #controls { margin-top: 10px; }
+aside > section + section { margin-top: 10px; }
+#controls { display: grid; gap: 10px; margin-block: 10px; }
 aside h2 {
   margin: 0 0 16px; font-size: 14px; line-height: 1.25; font-weight: 700;
   letter-spacing: .045em; text-transform: uppercase;
 }
 .select-row, .colorbar, .check { display: flex; align-items: center; gap: 10px; }
 .select-row, .colorbar { justify-content: space-between; }
-.select-row select, #gridSymbols { max-width: 72%; }
+.select-row select { max-width: 72%; }
 #saved, #format { width: 76%; max-width: 76%; }
 .select-row + :is(.select-row, .control), .colorbar + .colorbar, .size-row,
 .section-body > * + *, #printOptions .control, .wide { margin-top: 12px; }

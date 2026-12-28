@@ -7,7 +7,9 @@ function context(){
  return sandbox;
 }
 test('Grid presets round-trip without changing authoritative geometry, motion or palette',()=>{
- const c=context(),F=c.LightField,s=F.clean({...F.defaults,mode:'grid',gridSymbols:'ABC',gridSize:12,gridDensity:43,gridOrderedText:true});
+ const c=context(),F=c.LightField,s=F.clean({...F.defaults,mode:'grid',gridModule:'circle',gridSymbols:'ABC',gridSize:12,gridDensity:43,gridAlignTextRows:false,gridOrderedText:true,gridSolidAreas:false});
+ for (const key of ['gridModule', 'gridSymbols', 'gridAlignTextRows', 'gridOrderedText', 'gridSolidAreas'])
+  assert.equal(s[key], F.defaults[key], key);
  assert.deepEqual(F.clean(JSON.parse(JSON.stringify(s))),s);
  for(const fn of [x=>F.rays(x),x=>F.motion(x,2),x=>F.palette(x)]){
   const a=fn(s),b=fn({...s,mode:'light',gridSize:48,gridDensity:1,gridSymbols:'XYZ'});
@@ -36,7 +38,7 @@ test('Light and Grid share an engine frame; only Grid reads a reduced map',()=>{
 });
 test('Grid samples top/bottom orientation and uses the shared background and field color',()=>{
  const c=context(),draws=[],ctx={setTransform(){},clearRect(){},fillRect(){draws.push(['background',this.fillStyle]);},save(){},restore(){},translate(){},rotate(){},beginPath(){},arc(){},fill(){draws.push(['symbol',this.fillStyle]);}};
- const s=c.LightField.clean({...c.LightField.defaults,mode:'grid',widthPx:64,heightPx:64,gridSize:16,gridModule:'circle',gridSolidAreas:true});
+ const s={...c.LightField.defaults,mode:'grid',widthPx:64,heightPx:64,gridSize:16,gridModule:'circle'};
  const view=c.GridView.create(),map={width:1,height:2,data:new Uint8Array([0,255,0,255,255,0,0,255])};
  view.render({getContext(){return ctx;}},s,map,64,64,false);
  assert.deepEqual(draws[0],['background',s.background]);assert.ok(draws.some(x=>x[1]==='rgb(255,0,0)'));assert.ok(draws.some(x=>x[1]==='rgb(0,255,0)'));
@@ -46,6 +48,6 @@ test('Grid samples top/bottom orientation and uses the shared background and fie
 test('legacy Grid presets cannot overwrite shared ray or color settings',()=>{
  const c=context(),s=c.LightField.defaults;
  const imported=c.GridView.fromLegacy({symbols:'XYZ',gridSize:20,density:12,rotation:70,backgroundColor:'#000000',beamCount:99},s);
- assert.equal(imported.gridSymbols,'XYZ');assert.equal(imported.gridDensity,12);assert.equal(imported.gridRotation,70);
+ assert.equal(imported.gridSymbols,'ЭНКО');assert.equal(imported.gridDensity,12);assert.equal(imported.gridRotation,70);
  assert.equal(imported.rotation,s.rotation);assert.equal(imported.density,s.density);assert.equal(imported.background,s.background);assert.equal(imported.count,s.count);
 });
