@@ -5,3 +5,13 @@ test('all hues produce finite gamut-mapped multicolor palettes',()=>{for(const b
 test('import sanitation rejects invalid types and clamps resource limits',()=>{const s=F.clean({count:1000,widthPx:Infinity,heightPx:999999,baseColor:'url(example)',originX:NaN,seed:-9,animate:'yes'});assert.equal(s.count,24);assert.equal(s.widthPx,1920);assert.equal(s.heightPx,8192);assert.equal(s.baseColor,F.defaults.baseColor);assert.equal(s.seed,1);assert.equal(s.animate,true);assert.deepEqual(F.clean(JSON.parse(JSON.stringify(F.defaults))),F.defaults);});
 
 test('light backgrounds get a dark ink ramp, dark backgrounds a glow ramp',()=>{const sum=c=>c.reduce((a,b)=>a+b);const ink=F.inkPalette({...F.defaults,background:'#ffffff'}),glow=F.palette({...F.defaults,background:'#242424'});assert.ok(ink.flat().every(x=>Number.isFinite(x)&&x>=0&&x<=1));assert.ok(sum(ink[4])<sum(ink[0]));assert.ok(sum(glow[4])>sum(glow[0]));assert.ok(sum(ink[4])<1.5);assert.deepEqual(F.palette({...F.defaults,background:'#ffffff'}),F.palette(F.defaults));assert.deepEqual(F.inkPalette(F.defaults),F.palette(F.defaults));});
+
+test('animated asymmetry bends the sides of the fan around a fixed center ray', () => {
+  const s = F.clean({ count: 5, countMotion: 0, variationMotion: 0, asymmetryMotion: 1 });
+  const base = F.rays(s);
+  const frames = Array.from({ length: 16 }, (_, i) => F.motion(s, F.cycle(s) * i / 16).descriptors);
+
+  assert.ok(frames.every(rays => rays[2].angle === base[2].angle));
+  assert.ok(frames.some(rays => Math.abs(rays[0].angle - base[0].angle) > 0.001));
+  assert.deepEqual(F.motion(s, F.cycle(s)).descriptors, frames[0]);
+});
