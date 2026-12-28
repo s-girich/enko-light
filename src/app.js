@@ -14,7 +14,9 @@
     drafts = new Map();
   // Draft text is separate from committed numeric state, including comma decimals.
   function showNumeric(input, key) {
-    if (!drafts.has(input)) input.value = P.macros[key]?.read(state) ?? state[key];
+    if (drafts.has(input)) return;
+    const value = P.macros[key]?.read(state) ?? state[key];
+    input.value = key === 'gridStepPercent' && input.type === 'text' ? Number(value.toFixed(2)) : value;
   }
   function setNumeric(key, value) {
     const macro = P.macros[key];
@@ -82,6 +84,7 @@
         {
           spread: 'Раскрытие пучка',
           richness: 'Многоцветность',
+          gridBaseSize: 'Размер символов, % шага',
           gridSizeVariation: 'Размер по яркости',
           core: 'Высветление сердцевины',
           duration: 'Цикл при скорости 1, с',
@@ -237,7 +240,7 @@
   function sync() {
     for (const [key, [range, number]] of inputs) {
       showNumeric(range, key);
-      if (!drafts.has(number)) number.value = P.macros[key] ? range.value : state[key];
+      showNumeric(number, key);
       const progress = (range.value - range.min) / (range.max - range.min);
       range.style.setProperty('--fill', (100 * progress) + '%');
     }

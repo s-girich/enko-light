@@ -94,7 +94,7 @@
   if (grid) Object.assign(defaults, grid.defaults);
   for (const [key, , , , , value] of traceSpecs) defaults[key] = value;
   function clean(input) {
-    const s = { ...defaults, ...(grid ? grid.clean(input) : {}) };
+    const s = { ...defaults };
     for (const [k, , min, max, step] of [...groups.flatMap(g => g[1]), ...traceSpecs])
       if (Number.isFinite(input[k]))
         s[k] = Math.max(min, Math.min(max, step === 1 ? Math.round(input[k]) : input[k]));
@@ -102,6 +102,7 @@
       if (/^#[\da-f]{6}$/i.test(input[k])) s[k] = input[k];
     for (const k of ['widthPx', 'heightPx'])
       if (Number.isFinite(input[k])) s[k] = Math.max(64, Math.min(8192, Math.round(input[k])));
+    if (grid) Object.assign(s, grid.clean({ ...input, widthPx: s.widthPx, heightPx: s.heightPx }));
     for (const k of ['animate', 'transparent']) if (typeof input[k] === 'boolean') s[k] = input[k];
     if ([24, 30, 60].includes(input.fps)) s.fps = input.fps;
     if (['next', 'traced'].includes(input.mode)) s.mode = 'traced';

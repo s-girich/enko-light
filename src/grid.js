@@ -1,8 +1,9 @@
 /* Legacy symbol rasterizer; its only light input is the GPU compositor sample map. */
 (function () {
   'use strict';
+  const stepSpec = ['gridStepPercent', 'Шаг сетки, % длинной стороны', 0.05, 6, 0.01, 0.52];
   const specs = [
-    ['gridSize', 'Шаг сетки', 4, 48, 1, 10],
+    stepSpec,
     ['gridDensity', 'Плотность символов', 1, 100, 1, 100],
     ['gridDensityContrast', 'Контраст плотности', 20, 240, 1, 155],
     ['gridRasterSmoothness', 'Плавность растра', 0, 100, 1, 100],
@@ -16,6 +17,7 @@
   const defaults = Object.fromEntries(specs.map(x => [x[0], x[5]]));
   Object.assign(defaults, {
     mode: 'light',
+    gridSize: 10, // Legacy pixel value for preset import.
     gridModule: 'text',
     gridSymbols: 'ЭНКО',
     gridAlignTextRows: true,
@@ -28,6 +30,14 @@
     for (const [k, , lo, hi, step] of specs)
       if (Number.isFinite(input[k]))
         s[k] = Math.max(lo, Math.min(hi, step === 1 ? Math.round(input[k]) : input[k]));
+    if (Number.isFinite(input.gridSize)) {
+      s.gridSize = Math.max(4, Math.min(48, Math.round(input.gridSize)));
+      if (!Number.isFinite(input.gridStepPercent)) {
+        const [, , min, max] = stepSpec;
+        const percent = 100 * s.gridSize / Math.max(input.widthPx, input.heightPx);
+        s.gridStepPercent = Math.max(min, Math.min(max, percent));
+      }
+    }
     if (input.mode === 'grid') s.mode = input.mode;
     if (
       typeof input.gridSvg === 'string' &&
@@ -37,6 +47,9 @@
     )
       s.gridSvg = input.gridSvg;
     return s;
+  }
+  function stepPixels(s) {
+    return Math.max(s.widthPx, s.heightPx) * (s.gridStepPercent / 100);
   }
   let validatedSvg = null;
   function isSafeSvgSource(raw) {
@@ -110,6 +123,7 @@
     };
     for (const [old, key] of Object.entries(mapping))
       if (Object.hasOwn(data, old)) next[key] = data[old];
+    if (Number.isFinite(data.gridSize)) delete next.gridStepPercent;
     return { ...current, ...clean(next) };
   }
   function create() {
@@ -758,7 +772,7 @@
         backgroundColor: s.background,
         glowColor: s.baseColor,
         seed: s.seed,
-        gridSize: s.gridSize,
+        gridSize: stepPixels(s),
         density: s.gridDensity,
         densityContrast: s.gridDensityContrast,
         rasterSmoothness: s.gridRasterSmoothness,
@@ -808,5 +822,5 @@
       },
     };
   }
-  window.GridView = { specs, defaults, clean, create, prepare, isSafeSvgSource, fromLegacy };
+  window.GridView = { specs, defaults, clean, stepPixels, create, prepare, isSafeSvgSource, fromLegacy };
 })();

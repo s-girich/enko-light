@@ -303,7 +303,7 @@ void main(){
       }
 
       const sampleField = s.mode === 'grid';
-      const spacing = s.gridSize;
+      const spacing = sampleField ? GridView.stepPixels(s) : 1;
       // Sample the same animated spectral shader at two samples per grid cell.
       // The engine stays at the identical resolution in both modes; no second ray pass.
       const sw = sampleField ? Math.min(w, Math.max(1, Math.ceil((s.widthPx / spacing) * 2))) : w;
