@@ -165,7 +165,7 @@
             motion.master *
             0.018 *
             (Math.sin(motion.clock.phase + a * 7) +
-              0.4 * Math.sin(motion.clock.phase * 2 - a * 11));
+              0.16 * Math.sin(motion.clock.phase * 2 - a * 11));
       }
       const extent = Math.min(1.2, Math.max(0.025, ray.width * 2.8)),
         profile = [];

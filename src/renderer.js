@@ -23,20 +23,23 @@ vec3 movingField(vec2 d){
   float local=delta/max(.002,ray.w);
   float window=exp(-.5*local*local)*rayWeights[i];
   if(window<.0001)continue;
-  float sourceAngle=rotation+ray.x+sign(local)*pow(abs(local),profilePower)*ray.y;
+  float warp=local*pow(local*local+.01,.5*(profilePower-1.));
+  float sourceAngle=rotation+ray.x+warp*ray.y;
   light+=texture(field,sourceUV(radius*vec2(cos(sourceAngle),sin(sourceAngle)))).rgb*window;
   coverage+=window;
  }
  // Reproject the original optical field, retaining its radial falloff and bloom.
  // Continuous weights change ray population without replacing the GPU engine.
- light=light/max(coverage,1.);
+ // Round the transition into normalization as neighboring beams overlap.
+ float edge=max(0.,.2-abs(coverage-1.));
+ light/=max(coverage,1.)+edge*edge/.8;
  return mix(original,light,shapeMix);
 }
 vec3 lin(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(vec3(.04045),c));}
 vec3 srgb(vec3 c){return mix(c*12.92,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,step(vec3(.0031308),c));}
 void main(){
  vec2 top=vec2(uv.x,1.-uv.y),d=top-origin;d.x*=aspect;float a=atan(d.y,d.x)-rotation;
- float drift=movement*.018*(sin(phase+a*7.)+.4*sin(phase*2.-a*11.));float c=cos(drift),s=sin(drift);vec2 q=mat2(c,s,-s,c)*d;
+ float drift=movement*.018*(sin(phase+a*7.)+.16*sin(phase*2.-a*11.));float c=cos(drift),s=sin(drift);vec2 q=mat2(c,s,-s,c)*d;
  float v=dot(movingField(q),vec3(.2126,.7152,.0722));
  float energy=-log(max(.003,1.-v))/1.6;energy*=1.+flicker*.12*sin(phase*3.+a*9.);
  float spectrum=.5+.5*sin(a*10.+.7+colorMotion*.5*sin(phase));

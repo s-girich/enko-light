@@ -154,16 +154,17 @@
   }
 
   // Integer harmonics on a seeded, periodic domain: both value and derivative
-  // meet at the seam. Related controls share expansion, with per-ray offsets.
+  // meet at the seam. Favor the fundamental so the beam edges keep moving
+  // through broad arcs without quick changes in acceleration.
   function motion(s, time) {
     const clock = loop(s, time),
       phase = clock.phase,
       master = s.motionIntensity ?? 0;
     const seedPhase = random(s.seed)() * Math.PI * 2;
     const wave = (offset = 0) =>
-      0.62 * Math.sin(phase + seedPhase + offset) +
-      0.26 * Math.sin(2 * phase - offset * 0.73 + seedPhase) +
-      0.12 * Math.sin(3 * phase + offset * 1.3);
+      0.76 * Math.sin(phase + seedPhase + offset) +
+      0.12 * Math.sin(2 * phase - offset * 0.73 + seedPhase) +
+      0.02 * Math.sin(3 * phase + offset * 1.3);
     const amount = k => master * (s[k] ?? 0),
       p = { ...s };
     const limits = Object.fromEntries(
@@ -229,7 +230,7 @@
         weight:
           visibility *
           (p.density / s.density) *
-          Math.exp(amount('densityMotion') * 0.2 * independent),
+          Math.exp(amount('densityMotion') * 0.2 * wave(offset + Math.PI / 2)),
       };
     });
     const geometryKeys = [
