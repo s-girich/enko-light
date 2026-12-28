@@ -1,16 +1,11 @@
 (function (root) {
   'use strict';
   const sections = [
-    ['Лучи', ['rotation', 'spread', 'length', 'originDepth', 'count', 'thickness', 'edges', 'variation']],
-    ['Свет и цвет', ['intensity', 'glow', 'contrast', 'richness']],
-    ['Анимация', ['motionIntensity', 'speed', 'motionShape', 'motionLight', 'motionColor']],
-  ];
-  // Compact PRO: everything else stays in state (presets) but has no control.
-  const pro = [
-    ['Источник', ['originX', 'originY']],
-    ['Лучи', ['asymmetry']],
-    ['Цвет', ['core', 'blending', 'warmth', 'separation']],
-    ['Анимация', ['duration', 'seed']],
+    ['Источник', ['rotation', 'originDepth', 'originX', 'originY']],
+    ['Лучи', ['spread', 'length', 'count', 'thickness', 'edges', 'variation', 'asymmetry']],
+    ['Свет', ['intensity', 'glow', 'contrast', 'core']],
+    ['Цвет', ['richness', 'blending', 'warmth', 'separation']],
+    ['Анимация', ['motionIntensity', 'speed', 'duration', 'motionShape', 'motionLight', 'motionColor', 'seed']],
   ];
   // Animation groups scale their members proportionally, so legacy presets keep their ratios.
   // The slider shows the strongest member; at zero it restores the default profile.
@@ -55,7 +50,7 @@
   // Glow = penumbra plus a bloom curve through the default (0.15 -> 0.006) up to bloom 1.
   const GLOW_BLOOM_POWER = 2.7;
   // Off-frame depth: how far the source sits beyond the nearest corner along the canvas diagonal,
-  // in percent (the same units as the PRO coordinates). Moving it shifts both coordinates equally,
+  // in percent (the same units as the source coordinates). Moving it shifts both coordinates equally,
   // so the source slides along the diagonal and the ray direction is kept.
   const DEPTH_MAX = 25;
   const side = v => (v >= 50 ? 1 : -1),
@@ -122,7 +117,6 @@
     const [, , x, y] = corners[index];
     return aim({ ...s, originX: x, originY: y });
   }
-  const gridMain = ['gridSize', 'gridBaseSize', 'gridSizeVariation'];
   // Fixed by visual comparison: still in state and presets, no control.
   const hiddenControls = new Set([
     'gridRasterSmoothness',
@@ -137,7 +131,7 @@
     // Replaced by stroke segments: «Плотность штрихов» and «Концентрация».
     'traceCharacter',
   ]);
-  const api = { sections, pro, macros, motionGroups, tips, corners, aim, corner, gridMain, hiddenControls };
+  const api = { sections, macros, motionGroups, tips, corners, aim, corner, hiddenControls };
   if (typeof module !== 'undefined') module.exports = api;
   else root.LightPanel = api;
 })(globalThis);

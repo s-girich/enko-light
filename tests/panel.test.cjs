@@ -11,8 +11,8 @@ test('corner arrows originate beyond each frame corner and point toward the cent
 test('macros preserve independent timing and legacy settings until edited',()=>{
  const s={...F.defaults,speed:1.7,duration:12,width:1.4,divergence:.8,coreWidth:1.3};
  for(const m of Object.values(P.macros)){const next=m.write(s,.4);assert.equal(next.speed,s.speed);assert.equal(next.duration,s.duration);assert.equal(next.width,s.width);assert.equal(next.divergence,s.divergence);assert.ok(Math.abs(m.read(next)-.4)<1e-12);}
- assert.ok(P.sections[2][1].includes('speed'));assert.ok(P.sections[2][1].includes('motionIntensity'));
- assert.ok(P.pro.some(([,k])=>k.includes('duration')));
+ assert.ok(P.sections.find(([name])=>name==="Анимация")[1].includes('speed'));assert.ok(P.sections.find(([name])=>name==="Анимация")[1].includes('motionIntensity'));
+ assert.ok(P.sections.some(([,k])=>k.includes('duration')));
  const still={...s,motionIntensity:0};assert.deepEqual(F.motion(still,0).descriptors,F.motion(still,2).descriptors);
 });
 test('motion groups scale members proportionally and restore defaults from zero',()=>{
@@ -35,7 +35,7 @@ test('moving the source aims the rays at the canvas centre',()=>{
 });
 async function boot(){
  const all=[];
- class El{constructor(tag='div'){this.tagName=tag;this.children=[];this.style={};this.dataset={};this.attributes={};this.value='';this.hidden=false;const cls=new Set();this.classList={add:c=>cls.add(c),toggle:(c,on)=>on?cls.add(c):cls.delete(c),contains:c=>cls.has(c)};all.push(this);}
+ class El{constructor(tag='div'){this.tagName=tag;this.children=[];this.style={setProperty(){}};this.dataset={};this.attributes={};this.value='';this.hidden=false;const cls=new Set();this.classList={add:c=>cls.add(c),toggle:(c,on)=>on?cls.add(c):cls.delete(c),contains:c=>cls.has(c)};all.push(this);}
  append(...els){for(const e of els){if(e.parentElement)e.parentElement.children=e.parentElement.children.filter(x=>x!==e);this.children.push(e);e.parentElement=this;}}prepend(...els){this.append(...els);this.children=[...els,...this.children.filter(x=>!els.includes(x))];}replaceChildren(...els){this.children=[];this.append(...els);}add(e){this.append(e);}setAttribute(k,v){this.attributes[k]=v;}get options(){return this.children.flatMap(e=>e.tagName==='option'?[e]:e.options);}querySelector(q){return this.options.find(e=>q===`[value="${e.value}"]`)||null;}getBoundingClientRect(){return {width:960,height:600,left:0,top:0};}scrollIntoView(){}focus(){}addEventListener(){} }
  const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');for(const m of html.matchAll(/<(\w+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const e=new El(m[1]);e.id=m[2];}
  const get=id=>all.find(e=>e.id===id)||null;
@@ -46,13 +46,13 @@ async function boot(){
  return {c,get,all};
 }
 test('compact panel initializes and toggles mode, export, macros and saved presets without a browser',async()=>{
- const {c,get,all}=await boot();assert.ok(c.LightStudio);assert.equal(get('status').textContent,'Готово. Выберите направление света и настройте изображение.');
- assert.equal(get('gridControls').open,false);assert.equal(get('gridControls').hidden,false);get('tab-grid').onclick();assert.equal(get('gridControls').open,true);
+ const {c,get,all}=await boot();assert.ok(c.LightStudio);assert.equal(get('status').textContent ?? '','');
+ assert.equal(get('gridControls').hidden,true);get('tab-grid').onclick();assert.equal(get('gridControls').hidden,false);
  get('exportKind').value='svg';get('exportKind').onchange();assert.equal(get('printOptions').hidden,false);
  get('tab-light').onclick();assert.equal(get('exportKind').value,'png');
  assert.equal(get('tab-next'),null);assert.equal(get('stripeControls'),null);
  const rays=JSON.stringify(c.LightStudio.rays());get('tab-traced').onclick();
- assert.equal(get('traceControls').open,true);assert.equal(get('exportKind').querySelector('[value="svg"]').disabled,false);
+ assert.equal(get('traceControls').hidden,false);assert.equal(get('exportKind').querySelector('[value="svg"]').disabled,false);
  get('traceSpacing').value='1.8';get('traceSpacing').oninput();assert.equal(c.LightStudio.state.mode,'traced');
  get('tab-light').onclick();get('tab-traced').onclick();assert.equal(c.LightStudio.state.traceSpacing,1.8);assert.equal(JSON.stringify(c.LightStudio.rays()),rays);
  get('edges').value='.7';get('edges').oninput();assert.equal(c.LightStudio.state.softness,.7);assert.ok(Math.abs(c.LightStudio.state.sharpness-.3)<1e-12);
@@ -62,19 +62,15 @@ test('compact panel initializes and toggles mode, export, macros and saved prese
  const corner=all.find(e=>e.dataset.corner===0);corner.onclick();assert.equal(c.LightStudio.state.originX,-6);assert.equal(c.LightStudio.state.originY,-6);
 });
 
-test('sections keep a fixed order; a mode change expands its style and collapses the rest',async()=>{
- const {c,get}=await boot(),aside=get('settings');
- const order=()=>aside.children.map(e=>e.id).filter(Boolean).join();
- const ray=get('rotation').parentElement.parentElement.parentElement,light=get('intensity').parentElement.parentElement.parentElement;
- const before=order();assert.ok(ray.open&&light.open);assert.ok(get('gridControls').classList.contains('inactive'));
- get('tab-grid').onclick();assert.equal(order(),before);
- assert.deepEqual([ray.open,light.open,get('gridControls').open,get('traceControls').open],[false,false,true,false]);
- assert.ok(!get('gridControls').classList.contains('inactive'));assert.ok(get('traceControls').classList.contains('inactive'));
- ray.open=true;get('gridSize').value='12';get('gridSize').oninput();assert.equal(ray.open,true);
- get('tab-traced').onclick();assert.equal(order(),before);
- assert.deepEqual([ray.open,light.open,get('gridControls').open,get('traceControls').open],[false,false,false,true]);
- get('tab-light').onclick();assert.deepEqual([ray.open,light.open,get('gridControls').open,get('traceControls').open],[true,true,false,false]);
- for(const id of ['gridControls','traceControls','gridPro'])assert.equal(get(id).hidden,false);
+test('shared light controls stay visible with only the active style settings', async () => {
+  const { get, all } = await boot();
+  for (const mode of ['grid', 'traced', 'combo', 'light']) {
+    get('tab-' + mode).onclick();
+    assert.equal(get('gridControls').hidden, mode !== 'grid');
+    assert.equal(get('traceControls').hidden, !['traced', 'combo'].includes(mode));
+    for (const section of get('controls').children) assert.equal(section.hidden, false);
+  }
+  assert.ok(!all.some(el => el.tagName === 'details'));
 });
 
 test('fixed settings have no control but still load from presets',async()=>{
@@ -85,13 +81,22 @@ test('fixed settings have no control but still load from presets',async()=>{
  assert.equal(c.LightStudio.state.density,1.4);assert.equal(c.LightStudio.state.gridDensity,40);assert.equal(c.LightStudio.state.traceThreshold,.3);
 });
 
-test('paper and custom formats stay selected during unrelated edits',async()=>{
- const {c,get}=await boot();const format=get('format');
- format.value='print:A4';format.onchange();assert.equal(format.value,'print:A4');assert.equal(c.LightStudio.state.gridPrintWidth,210);
- get('speed').value='2';get('speed').oninput();assert.equal(format.value,'print:A4');
- c.LightStudio.setState(c.LightStudio.state);assert.equal(format.value,'print:A4');
- format.value='1920,1080';format.onchange();format.value='custom';format.onchange();
- get('speed').value='1';get('speed').oninput();assert.equal(format.value,'custom');
+test('editing either canvas dimension updates the format automatically', async () => {
+  const { c, get } = await boot();
+  const format = get('format');
+  format.value = '3840,2160';
+  format.onchange();
+  const width = get('widthPx');
+  width.value = '2100';
+  width.oninput();
+  width.onblur();
+  assert.equal(format.value, 'custom');
+  assert.equal(c.LightStudio.state.widthPx, 2100);
+  assert.equal(c.LightStudio.state.heightPx, 2160);
+  width.value = '3840';
+  width.oninput();
+  width.onblur();
+  assert.equal(format.value, '3840,2160');
 });
 
 test('speed is real: it shortens the seamless loop; both colors accept HEX',async()=>{

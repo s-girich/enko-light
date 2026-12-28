@@ -20,23 +20,9 @@
   font-size: 14px;
 }
 
-header, aside { background: var(--card); border-color: var(--border); }
-footer, details, .canvas-settings { border-color: var(--border); }
-.workspace-top, footer, .edition, .brand span, .panel-heading p, .colorbar output,
-.hint, .credit, summary, .size-row label, .control label { color: var(--muted-foreground); }
-.workspace-top i { background: var(--primary); }
-summary span { color: var(--foreground); font-size: .875rem; font-weight: 500; }
-summary::after {
-  content: ""; width: .45rem; height: .45rem; align-self: center;
-  border-right: 1px solid currentColor; border-bottom: 1px solid currentColor;
-  transform: rotate(45deg); margin-inline: .25rem;
-}
-details[open] > summary::after { content: ""; transform: rotate(225deg); }
-summary:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.panel-heading h1 { font-weight: 600; }
 #artboard { background: repeating-conic-gradient(var(--border) 0% 25%, var(--background) 0% 50%) 0 / 16px 16px; }
 
-button:not(#origin), select, input.numeric, #presetName, input[type=color] {
+button:not(#origin), select, input.numeric, #gridSymbols, #presetName, input[type=color] {
   min-height: 2.25rem; border: 1px solid var(--input); border-radius: var(--radius);
   background-color: var(--background); color: var(--foreground);
   box-shadow: 0 1px 2px rgb(0 0 0 / .05);
@@ -47,7 +33,7 @@ button.primary:not(#origin) { background-color: var(--primary); color: var(--pri
 button.primary:not(#origin):hover { background-color: color-mix(in oklch, var(--primary) 90%, var(--background)); }
 #deletePreset, #cancel { color: var(--destructive); }
 button:disabled, select:disabled, input:disabled { opacity: .5; cursor: not-allowed; }
-:is(button, input, select, summary):focus-visible {
+:is(button, input, select):focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px;
 }
 select { padding: .375rem .625rem; min-width: 0; }
@@ -83,7 +69,7 @@ input[type=range]::-moz-range-thumb {
 
 .corners button[aria-pressed="true"]{background:var(--secondary);border-color:var(--foreground);color:var(--foreground)}
 
-#hex{width:76px;min-width:0;font-family:monospace;font-size:10px;padding:4px}body .colorbar{gap:8px}
+
 
 .color-pair{display:flex;align-items:center;gap:0;border:1px solid var(--border);border-radius:6px;padding:3px;background:var(--background)}
 .color-pair:focus-within{outline:2px solid var(--ring);outline-offset:1px}
@@ -110,8 +96,20 @@ input[type=range]::-moz-range-thumb {
   border-color: var(--primary);
   font-weight: 700;
 }
-.mode-placeholder{text-align:center;color:var(--muted-foreground)}
-main:has(> #settings[hidden]){grid-template-columns:minmax(0,1fr)}
 
-/* Style sections of another rendering mode stay in place but read as inactive. */
-details.inactive > summary span { color: var(--muted-foreground); }
+#gridSymbols, #presetName, .size-row input { padding: 8px 10px; }
+.control input.numeric {
+  font-size: 13px; font-weight: 500; background: var(--secondary);
+  border-color: transparent; box-shadow: none;
+}
+.control input.numeric:focus { background: var(--background); border-color: var(--input); }
+.control input[type=range] {
+  background-image: linear-gradient(var(--primary),var(--primary)), linear-gradient(#dedee1,#dedee1);
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: var(--fill) 3px, 100% 3px;
+}
+.control input[type=range]::-webkit-slider-runnable-track { background: transparent; }
+.control input[type=range]::-webkit-slider-thumb { background: var(--primary); }
+.control input[type=range]::-moz-range-track { background: transparent; }
+.control input[type=range]::-moz-range-thumb { background: var(--primary); }
